@@ -21,7 +21,7 @@ Flowplan itself – every new feature – arrives with the server and needs no a
 
 ## Download
 
-Download `Flowplan-<version>-mac.dmg` for Apple Silicon from the [latest release](https://github.com/NageNalock/flowplan-desktop/releases/latest). Open the disk image and drag Flowplan to Applications.
+Download `Flowplan-<version>-mac.dmg` for Apple Silicon from the [latest release](https://github.com/NageNalock/flowplan-desktop/releases/latest). Open the disk image and drag Flowplan to Applications. Install this copy once to receive later updates from this fork.
 
 On first launch, macOS may ask you to allow the unsigned build in **System Settings → Privacy & Security → Open Anyway**.
 

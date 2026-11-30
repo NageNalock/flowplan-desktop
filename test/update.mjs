@@ -66,7 +66,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function run(env = {}) {
   const app = await electron.launch({
     executablePath,
-    args: [`--user-data-dir=${mkdtempSync(join(tmpdir(), "flowplan-update-"))}`],
+    args: ["--use-mock-keychain", `--user-data-dir=${mkdtempSync(join(tmpdir(), "flowplan-update-"))}`],
     env: { ...process.env, FLOWPLAN_UPDATE_URL: url, FLOWPLAN_SERVER: "http://127.0.0.1:1", ...env },
   });
   const log = [];

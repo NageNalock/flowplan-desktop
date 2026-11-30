@@ -36,9 +36,13 @@ jobs:
           mkdir -p native/device-ai/dist
           install "$output/device-ai" native/device-ai/dist/device-ai
           npx electron-builder --mac --arm64 --publish never
-      - name: Verify the packaged updater
+      - name: Verify the app in the disk image
         run: |
-          app="$PWD/dist/mac-arm64/Flowplan.app"
+          mount_dir="$(mktemp -d)"
+          hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount_dir" dist/*.dmg >/dev/null
+          trap 'hdiutil detach "$mount_dir" >/dev/null' EXIT
+          app="$mount_dir/Flowplan.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
           feed="$app/Contents/Resources/app-update.yml"
           grep -Fx "owner: ${GITHUB_REPOSITORY%/*}" "$feed"
           grep -Fx "repo: ${GITHUB_REPOSITORY#*/}" "$feed"

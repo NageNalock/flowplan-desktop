@@ -23,7 +23,7 @@ Flowplan itself – every new feature – arrives with the server and needs no a
 
 Download `Flowplan-<version>-mac.dmg` for Apple Silicon from the [latest release](https://github.com/NageNalock/flowplan-desktop/releases/latest). Open the disk image and drag Flowplan to Applications. Install this copy once to receive later updates from this fork.
 
-On first launch, macOS may ask you to allow the unsigned build in **System Settings → Privacy & Security → Open Anyway**.
+The Mac release uses an ad-hoc signature. If macOS blocks its first launch, use **System Settings → Privacy & Security → Open Anyway** when that option is available.
 
 On first start the app always asks for the address of the Flowplan instance, suggesting `https://app.flowplan.org` (HTTPS; `http://localhost` for local tests). More instances are added as profiles (below). Managed installations suggest their own address with `--server=<URL>` or the environment variable `FLOWPLAN_SERVER`; the first start still shows it for confirmation.
 
@@ -82,7 +82,7 @@ Windows and Linux keep their behaviour: closing the window quits the app, so not
 
 The window offers the page it shows to your iPad and iPhone (and other Macs) – same Apple Account, Handoff on in the system settings: the Flowplan icon in the iPad's Dock or app switcher opens the page in the Flowplan app, without the app the device's browser opens it. The other way round, a page open in the iPad or iPhone app appears on the Mac's Dock and opens here – in the profile of its instance (the window switches profile like a clicked notification); pages of an instance without a profile open in the browser. Only pages of the profile's own instance are offered, never the app's own pages or `/api/` addresses ([`handoff.js`](handoff.js), activity type `app.flowplan.page`, declared under `NSUserActivityTypes` in `package.json` → `build.mac.extendInfo`).
 
-Handoff requires apps signed by the same Apple Developer team. The fork's unsigned releases omit this integration.
+Handoff requires apps signed by the same Apple Developer team.
 
 ## Right-click menu and spelling
 
@@ -245,7 +245,7 @@ The bridge method exists on macOS only (`FLOWPLAN_PASSKEY_LINK=1` or `0` decides
 
 ### Passkeys with Touch ID on macOS
 
-The unsigned releases use the default browser for passkey sign-in. In-app Touch ID requires a signed build with a provisioning profile for the application's bundle ID.
+These releases use the default browser for passkey sign-in. In-app Touch ID requires a signed build with a provisioning profile for the application's bundle ID.
 
 ### How long the app stays signed in
 
@@ -255,15 +255,16 @@ The instance gives the app its long sign-in (by default 90 days without use) onl
 
 The app checks GitHub Releases 15 seconds after starting, every six hours, and via **Check for Updates…** in the menu. When an update is available, it downloads the DMG in the background, shows its progress, and verifies it against the SHA-512 in `latest-mac.yml`. Then it opens the disk image. Quit Flowplan and drag the new app into Applications to replace the installed copy. **Open installer** reopens the downloaded image from the app menu or tray.
 
-### Trust model of unsigned builds
+### Trust model of Mac builds
 
-These macOS builds are unsigned. The app obtains the checksum from GitHub Releases over HTTPS. `FLOWPLAN_UPDATE_URL` can point development builds to an alternative HTTPS update feed or a local test server.
+The ad-hoc signature covers the app bundle's integrity. Apple uses Developer ID signatures and notarization to establish trust in downloaded apps. The updater obtains the checksum from GitHub Releases over HTTPS. `FLOWPLAN_UPDATE_URL` can point development builds to an alternative HTTPS update feed or a local test server.
 
 ## Releasing
 
 Pushing to `main` builds the Apple Silicon Mac release. The workflow
-tests the packaged updater before publishing the DMG, ZIP and update
-metadata to [GitHub Releases](https://github.com/NageNalock/flowplan-desktop/releases).
+verifies the app's signature and tests the updater from the DMG before
+publishing the DMG, ZIP and update metadata to
+[GitHub Releases](https://github.com/NageNalock/flowplan-desktop/releases).
 
 ## Development
 

@@ -53,7 +53,7 @@ if (location.protocol === "file:")
     strings: ipcRenderer.sendSync("flowplan:strings") || {},
     getServer: () => ipcRenderer.invoke("flowplan:get-server"),
     getProfiles: () => ipcRenderer.invoke("flowplan:get-profiles"),
-    addProfile: (name, server) => ipcRenderer.invoke("flowplan:add-profile", { name, server }),
+    addProfile: (name, server, token, profile) => ipcRenderer.invoke("flowplan:add-profile", { name, server, token, profile }),
     renameProfile: (id, name) => ipcRenderer.invoke("flowplan:rename-profile", id, name),
     removeProfile: (id) => ipcRenderer.invoke("flowplan:remove-profile", id),
     removeCertificate: (id) => ipcRenderer.invoke("flowplan:remove-certificate", id),

@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 
 const require = createRequire(import.meta.url);
@@ -20,7 +21,9 @@ const executablePath = packaged || require("electron");
 
 // An instance that names itself and shows the cookies it receives.
 function instance(label) {
-  const server = createServer((req, res) => {
+  let token;
+  let redemptions = 0;
+  const server = createServer(async (req, res) => {
     if (req.url === "/api/health") {
       res.setHeader("Content-Type", "application/json");
       return res.end(JSON.stringify({ service: "flowplan" }));
@@ -29,16 +32,31 @@ function instance(label) {
       res.setHeader("Set-Cookie", `sid=${label}; Path=/; HttpOnly`);
       return res.end("ok");
     }
+    if (req.url === "/api/auth/desktop-token-redeem") {
+      redemptions++;
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      assert.equal(req.method, "POST");
+      assert.equal(req.headers.origin, `http://localhost:${server.address().port}`);
+      assert.equal(JSON.parse(Buffer.concat(chunks).toString()).token, token);
+      res.setHeader("Content-Type", "application/json");
+      res.setHeader("Set-Cookie", `sid=token-${label}; Path=/; Max-Age=3600; HttpOnly; SameSite=Lax`);
+      return res.end(JSON.stringify({ ok: true }));
+    }
     res.setHeader("Content-Type", "text/html");
     res.end(`<!doctype html><title>Instance ${label}</title><h1>Instance ${label}</h1><p id="cookie">${req.headers.cookie || "none"}</p>`);
   });
   return new Promise((done) =>
-    server.listen(0, "127.0.0.1", () =>
+    server.listen(0, "127.0.0.1", () => {
+      const origin = `http://localhost:${server.address().port}`;
+      token = `fp_desktop_${label.repeat(43)}.${Buffer.from(origin).toString("base64url")}`;
       done({
-        origin: `http://localhost:${server.address().port}`,
+        origin,
+        token,
+        redemptions: () => redemptions,
         stop: () => new Promise((closed) => (server.close(closed), server.closeAllConnections())),
-      }),
-    ),
+      });
+    }),
   );
 }
 const a = await instance("A");
@@ -50,7 +68,7 @@ const launch = (...args) =>
   electron.launch({
     executablePath,
     args: [...(packaged ? [] : ["."]), `--user-data-dir=${dir}`, ...args],
-    cwd: new URL("..", import.meta.url).pathname,
+    cwd: fileURLToPath(new URL("..", import.meta.url)),
   });
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 // The window that shows something matching `test` (after a switch the old
@@ -97,7 +115,7 @@ let second, third;
   assert.equal(await cookieIn(window), "sid=A");
   // The menu offers the profiles in the system language.
   const label = await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById("manage-profiles").label);
-  assert.match(label, /^(Profile verwalten …|Manage Profiles…|Gérer les profils…)$/);
+  assert.ok(Object.values(require("../strings.js").CATALOGUES).some((catalogue) => catalogue["menu.manageProfiles"] === label));
 
   // A second instance: its own session, nothing of A's cookies.
   await addProfile(app, "Privat", b.origin);
@@ -199,15 +217,33 @@ let second, third;
   // centred on the main screen at the default size instead.
   writeFileSync(join(dir, "config.json"), JSON.stringify({ ...config(), window: { x: -32000, y: -32000, width: 160, height: 28, maximized: false } }));
   const app = await launch(`--profile=${third.id}`);
-  const window = await windowWith(app, () => document.title === "Instance A");
+  let window = await windowWith(app, () => document.title === "Instance A");
   assert.equal(await cookieIn(window), "none", "the second account's own session");
   assert.equal(config().activeProfile, third.id);
   const { bounds, area } = await app.evaluate(({ BrowserWindow, screen }) => ({ bounds: BrowserWindow.getAllWindows()[0].getBounds(), area: screen.getPrimaryDisplay().workArea }));
   assert.ok(bounds.width >= Math.min(1320, area.width) - 2 && bounds.height >= Math.min(860, area.height) - 40, `the default size: ${JSON.stringify(bounds)}`);
   assert.ok(bounds.x >= area.x && bounds.x + bounds.width <= area.x + area.width + 1, `on the screen: ${JSON.stringify(bounds)} in ${JSON.stringify(area)}`);
   console.log("✔ Fenster außerhalb aller Bildschirme öffnet mittig");
+  await clickMenu(app, "desktop-token-sign-in");
+  window = await windowWith(app, () => document.getElementById("token")?.required === true);
+  assert.equal(await window.locator("#server").inputValue(), a.origin);
+  await window.fill("#token", b.token);
+  await window.click("#submit");
+  await window.waitForFunction(() => document.getElementById("error").textContent.length > 0);
+  assert.equal(a.redemptions() + b.redemptions(), 0, "a token for another origin never leaves the app");
+  await window.fill("#token", a.token);
+  await window.click("#submit");
+  window = await windowWith(app, () => document.getElementById("cookie")?.textContent === "sid=token-A");
+  assert.equal(a.redemptions(), 1);
+  assert.equal(config().activeProfile, third.id);
+  assert.ok(!JSON.stringify(config()).includes(a.token), "the pasted token is not stored in the profile");
   await app.close();
   console.log("✔ --profile beim Start");
+
+  const restarted = await launch();
+  await windowWith(restarted, () => document.getElementById("cookie")?.textContent === "sid=token-A");
+  await restarted.close();
+  console.log("✔ Desktop-Token meldet das aktive Profil dauerhaft an");
 }
 await a.stop();
 await b.stop();

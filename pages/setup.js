@@ -1,17 +1,27 @@
-// First start and "Add Profile…": the address of an instance and an optional
-// name. The main process checks the address (a real Flowplan, no redirect)
-// before it saves the profile and opens it in its own session.
+// First start, adding a profile, and signing in again with a desktop token.
 const { t } = window.flowplanStrings;
 const params = new URLSearchParams(location.search);
 const form = document.getElementById("form"),
   input = document.getElementById("server"),
   name = document.getElementById("name"),
+  token = document.getElementById("token"),
   error = document.getElementById("error"),
   submit = document.getElementById("submit"),
   cancel = document.getElementById("cancel");
 const adding = params.get("add") === "1";
 const preset = params.get("server");
-if (adding) {
+const profile = params.get("profile");
+if (profile) {
+  document.title = t("setup.tokenTitle");
+  document.getElementById("heading").textContent = t("setup.tokenTitle");
+  document.getElementById("text").hidden = true;
+  document.getElementById("token-label").textContent = t("setup.tokenLabel");
+  document.getElementById("profile-name").hidden = true;
+  input.value = preset || "";
+  input.readOnly = true;
+  token.required = true;
+  token.focus();
+} else if (adding) {
   document.title = t("setup.addTitle");
   document.getElementById("heading").textContent = t("setup.addHeading");
   document.getElementById("text").textContent = t("setup.addText");
@@ -29,7 +39,8 @@ form.addEventListener("submit", async (event) => {
   submit.disabled = true;
   submit.textContent = t("setup.connecting");
   try {
-    await window.flowplanDesktop.addProfile(name.value, input.value);
+    await window.flowplanDesktop.addProfile(name.value, input.value, token.value, profile);
+    token.value = "";
   } catch (e) {
     error.textContent = String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
     submit.disabled = false;

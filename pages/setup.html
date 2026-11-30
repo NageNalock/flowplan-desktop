@@ -14,8 +14,13 @@
       <form id="form">
         <label for="server" data-i18n="setup.label">Address of the instance</label>
         <input id="server" name="server" placeholder="https://flowplan.your-company.com" data-i18n-placeholder="setup.placeholder" autocomplete="url" autofocus required />
-        <label for="name" data-i18n="setup.nameLabel">Name of the profile (optional)</label>
-        <input id="name" name="name" placeholder="Work" data-i18n-placeholder="setup.namePlaceholder" autocomplete="off" maxlength="60" />
+        <label id="token-label" for="token" data-i18n="setup.tokenOptional">Desktop token (optional)</label>
+        <input id="token" type="password" placeholder="fp_desktop_…" autocomplete="off" maxlength="512" aria-describedby="token-hint" />
+        <div id="token-hint" class="small" data-i18n="setup.tokenHint">Get a desktop token in the instance’s Account &amp; security settings.</div>
+        <div id="profile-name">
+          <label for="name" data-i18n="setup.nameLabel">Name of the profile (optional)</label>
+          <input id="name" name="name" placeholder="Work" data-i18n-placeholder="setup.namePlaceholder" autocomplete="off" maxlength="60" />
+        </div>
         <div class="error" id="error" role="alert"></div>
         <button id="submit" data-i18n="setup.connect">Connect</button>
         <button id="cancel" type="button" class="secondary" hidden data-i18n="setup.cancel">Cancel</button>

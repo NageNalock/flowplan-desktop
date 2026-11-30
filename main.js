@@ -1104,6 +1104,30 @@ function showAddProfile() {
   if (!w) return;
   loadPage("setup.html", { add: "1" });
 }
+function showDesktopTokenSignIn() {
+  const profile = activeProfile();
+  const w = showMainWindow();
+  if (profile && w) loadPage("setup.html", { server: profile.server, profile: profile.id });
+}
+
+async function signInWithDesktopToken(profile, token) {
+  const parts = token.length <= 512 && /^fp_desktop_[A-Za-z0-9_-]{43}\.([A-Za-z0-9_-]+)$/.exec(token);
+  if (!parts) throw new Error(t("setup.tokenInvalid"));
+  if (parts[1] !== Buffer.from(profile.server).toString("base64url")) throw new Error(t("setup.tokenMismatch"));
+  const ses = sessionFor(profile);
+  const response = await ses.fetch(`${profile.server}/api/auth/desktop-token-redeem`, {
+    method: "POST",
+    credentials: "include",
+    redirect: "error",
+    headers: { Origin: profile.server, "Content-Type": "application/json" },
+    body: JSON.stringify({ token }),
+    signal: AbortSignal.timeout(10000),
+  }).catch(() => null);
+  if (response?.status === 401) throw new Error(t("setup.tokenInvalid"));
+  if (!response?.ok || (await response.json().catch(() => null))?.ok !== true) throw new Error(t("setup.tokenUnavailable"));
+  await ses.cookies.flushStore();
+}
+
 // Signs the profile out of its instance (best effort) and removes what its
 // session stored on this computer: cookies, the offline copy, caches.
 async function forgetSession(profile) {
@@ -1460,6 +1484,7 @@ function profileMenu() {
       },
     },
     { id: "add-profile", label: t("menu.addProfile"), click: showAddProfile },
+    { id: "desktop-token-sign-in", label: t("menu.desktopTokenSignIn"), enabled: !!state.activeProfile, click: showDesktopTokenSignIn },
     { id: "manage-profiles", label: t("menu.manageProfiles"), click: showProfiles },
   ];
 }
@@ -1755,6 +1780,14 @@ handle("flowplan:get-server", () => server() || "");
 handle("flowplan:get-profiles", () => publicProfiles());
 handle("flowplan:add-profile", async (_event, input) => {
   const origin = normalizeServer(input?.server);
+  const token = typeof input?.token === "string" ? input.token.trim() : "";
+  if (input?.profile) {
+    const profile = activeProfile();
+    if (!profile || profile.id !== input.profile || profile.server !== origin) throw new Error(t("setup.tokenMismatch"));
+    await signInWithDesktopToken(profile, token);
+    if (state.activeProfile === profile.id) openServer();
+    return profile.id;
+  }
   let certificate = null;
   try {
     certificate = await checkServerTrusting(origin);
@@ -1762,11 +1795,13 @@ handle("flowplan:add-profile", async (_event, input) => {
     throw new Error(e.certificateProblem ? e.message : t("server.notFound", origin, e.message));
   }
   if (state.profiles.length >= profiles.MAX_PROFILES) throw new Error(t("profiles.tooMany", profiles.MAX_PROFILES));
-  const before = state.profiles.length;
-  const { state: next, profile } = profiles.addProfile(state, { name: input?.name, server: origin, certificate });
+  const previous = state;
+  const details = { name: input?.name, server: origin, certificate };
+  const { state: next, profile } = profiles.addProfile(previous, details);
+  if (token) await signInWithDesktopToken(profile, token);
   // The first instance: once signed in, the setup's last step follows.
-  writeConfig({ onboarding: onboarding.afterFirstProfile(readConfig(), before) });
-  saveProfiles(next);
+  writeConfig({ onboarding: onboarding.afterFirstProfile(readConfig(), state.profiles.length) });
+  saveProfiles(state === previous ? next : profiles.addProfile(state, details, profile.id).state);
   replaceWindow(profile);
   return profile.id;
 });

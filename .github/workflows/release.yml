@@ -36,8 +36,13 @@ jobs:
           mkdir -p native/device-ai/dist
           install "$output/device-ai" native/device-ai/dist/device-ai
           npx electron-builder --mac --arm64 --publish never
-      - name: Verify the unsigned update
-        run: FLOWPLAN_APP="$PWD/dist/mac-arm64/Flowplan.app/Contents/MacOS/Flowplan" npm run test:update
+      - name: Verify the packaged updater
+        run: |
+          app="$PWD/dist/mac-arm64/Flowplan.app"
+          feed="$app/Contents/Resources/app-update.yml"
+          grep -Fx "owner: ${GITHUB_REPOSITORY%/*}" "$feed"
+          grep -Fx "repo: ${GITHUB_REPOSITORY#*/}" "$feed"
+          FLOWPLAN_APP="$app/Contents/MacOS/Flowplan" npm run test:update
       - name: Publish the installer and update metadata
         env:
           GH_TOKEN: ${{ github.token }}

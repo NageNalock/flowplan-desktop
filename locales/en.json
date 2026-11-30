@@ -327,6 +327,8 @@
   "updates.restartNow": "Restart",
   "updates.ready": "Flowplan {0} is ready",
   "updates.readyDetail": "Installs when Flowplan quits – or now with a restart.",
+  "updates.openInstaller": "Open installer",
+  "updates.installerDetail": "The disk image is ready. Drag the new app to Applications to update.",
   "updates.failed": "Checking for updates did not work",
   "updates.failedDetail": "{0} – the latest version is also available at {1}.",
   "updates.onlyInstalled": "Updates are only available in the installed app",

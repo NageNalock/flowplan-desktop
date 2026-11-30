@@ -327,6 +327,8 @@
   "updates.restartNow": "Uruchom ponownie",
   "updates.ready": "Flowplan {0} jest gotowy",
   "updates.readyDetail": "Zostanie zainstalowany po zamknięciu Flowplan – albo teraz po ponownym uruchomieniu.",
+  "updates.openInstaller": "Otwórz instalator",
+  "updates.installerDetail": "Obraz dysku jest gotowy. Przeciągnij nową aplikację do folderu Aplikacje, aby ją zaktualizować.",
   "updates.failed": "Sprawdzanie aktualizacji nie powiodło się",
   "updates.failedDetail": "{0} – najnowsza wersja jest też dostępna na {1}.",
   "updates.onlyInstalled": "Aktualizacje są dostępne tylko w zainstalowanej aplikacji",

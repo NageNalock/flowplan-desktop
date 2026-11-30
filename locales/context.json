@@ -327,6 +327,8 @@
   "updates.restartNow": "Updates (updates.js, pages/update.html)",
   "updates.ready": "Updates (updates.js, pages/update.html)",
   "updates.readyDetail": "Updates (updates.js, pages/update.html)",
+  "updates.openInstaller": "Updates (updates.js, pages/update.html)",
+  "updates.installerDetail": "Updates (updates.js, pages/update.html)",
   "updates.failed": "Updates (updates.js, pages/update.html)",
   "updates.failedDetail": "Updates (updates.js, pages/update.html)",
   "updates.onlyInstalled": "Updates (updates.js, pages/update.html)",

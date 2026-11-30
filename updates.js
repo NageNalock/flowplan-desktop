@@ -1,16 +1,14 @@
 // Updates of the desktop app (the window around Flowplan – Flowplan itself is
 // updated on the server). electron-updater reads the latest release of
-// github.com/yannicschuller/flowplan-desktop: at start, every six hours and
+// this fork: at start, every six hours and
 // from the menu. Windows and Linux (AppImage) download in the background and
 // install when the app quits, or right away with "Restart to Update". macOS
-// can only replace a signed app; unsigned builds point to the download page
-// instead (build/update.json, written by the release workflow).
+// unsigned builds download and open the disk image for manual installation.
 // FLOWPLAN_UPDATE_URL points to another update source – https only
 // (guards.js), because whoever serves updates serves the whole app; what
 // the app shows names the source.
 //
-// Nothing pops up in the middle of work: no dialog, no window that takes the
-// focus. A small toast in the corner of the window (pages/update.html in a
+// A small toast in the corner of the window (pages/update.html in a
 // WebContentsView that never takes the focus by itself) shows the download
 // with percent, size and speed, the progress also shows on the Dock icon or
 // taskbar button, and once the update is ready the toast, the app menu and
@@ -27,6 +25,9 @@
 // all, only breaking changes, never.
 const path = require("node:path");
 const fs = require("node:fs");
+const { createHash } = require("node:crypto");
+const { Readable } = require("node:stream");
+const { pipeline } = require("node:stream/promises");
 const { updateFeedUrl } = require("./guards");
 const strings = require("./strings");
 const releaseNotes = require("./release-notes");
@@ -34,8 +35,8 @@ const releaseNotes = require("./release-notes");
 const { t } = strings;
 // Electron only when needed: test/security.mjs loads this file with Node alone.
 const electron = () => require("electron");
-const DOWNLOAD_PAGE = "https://flowplan.org/download";
-const RELEASES = "github.com/yannicschuller/flowplan-desktop";
+const RELEASES = "github.com/NageNalock/flowplan-desktop";
+const DOWNLOAD_PAGE = `https://${RELEASES}/releases/latest`;
 const SIX_HOURS = 6 * 60 * 60 * 1000;
 const TOAST = { width: 380, height: 132, notesHeight: 460, margin: 16 };
 
@@ -72,7 +73,7 @@ const sourceLine = () => t("updates.source", feed().label);
 // then are "up to date", "checking" and errors of a check shown.
 // notes: the release notes of the versions in between (release-notes.js);
 // notesOpen: "Was ist neu?" unfolded in the toast.
-const INITIAL = { phase: "idle", version: null, manual: false, percent: 0, transferred: 0, total: 0, bytesPerSecond: 0, error: null, dismissed: false, offered: null, notes: [], notesOpen: false };
+const INITIAL = { phase: "idle", version: null, manual: false, percent: 0, transferred: 0, total: 0, bytesPerSecond: 0, error: null, dismissed: false, offered: null, notes: [], notesOpen: false, installer: false };
 const notesOf = (event, state) => (Array.isArray(event.notes) ? event.notes : event.version && event.version !== state.version ? [] : state.notes || []);
 const number = (v) => (Number.isFinite(v) && v >= 0 ? v : 0);
 function reduce(state = INITIAL, event = {}) {
@@ -99,7 +100,7 @@ function reduce(state = INITIAL, event = {}) {
         bytesPerSecond: number(event.bytesPerSecond),
       };
     case "downloaded":
-      return { ...state, phase: "ready", version: event.version || state.version, percent: 100, manual: false, dismissed: false, notes: notesOf(event, state), notesOpen: false };
+      return { ...state, phase: "ready", version: event.version || state.version, percent: 100, manual: false, dismissed: false, notes: notesOf(event, state), notesOpen: false, installer: !!event.installer };
     case "not-available":
       return { ...state, phase: "up-to-date", dismissed: !state.manual };
     case "error":
@@ -160,7 +161,13 @@ function view(state, { translate = t, locale = "en", current = "", notesLevel = 
       return { ...base, title: translate("updates.downloading", state.version || ""), detail: parts.join(" · "), progress: state.percent / 100, actions: [{ id: "hide", label: translate("updates.hide") }] };
     }
     case "ready":
-      return withNotes({ ...base, title: translate("updates.ready", state.version || ""), detail: translate("updates.readyDetail"), progress: null, actions: [{ id: "restart", label: translate("updates.restartNow"), primary: true }, { id: "later", label: translate("updates.later") }] }, state, translate, notesLevel);
+      return withNotes({
+        ...base,
+        title: translate("updates.ready", state.version || ""),
+        detail: translate(state.installer ? "updates.installerDetail" : "updates.readyDetail"),
+        progress: null,
+        actions: [{ id: "install", label: translate(state.installer ? "updates.openInstaller" : "updates.restartNow"), primary: true }, { id: "later", label: translate("updates.later") }],
+      }, state, translate, notesLevel);
     case "manual-download":
       return withNotes({ ...base, title: translate("updates.available", state.version || ""), detail: translate("updates.availableDetail", current), progress: null, actions: [{ id: "download", label: translate("updates.download"), primary: true }, { id: "later", label: translate("updates.later") }] }, state, translate, notesLevel);
     case "up-to-date":
@@ -184,6 +191,8 @@ let deps = { getWindow: () => null, changed: () => {}, notesLevel: () => "all" }
 let toast = null; // { view, window }
 let hideTimer = null;
 let progressWindow = null;
+let installerPath = null;
+let installerDownload = null;
 
 function dispatch(event) {
   const before = state;
@@ -281,11 +290,27 @@ function setupUpdates(options = {}) {
   // The notes of every version since the installed one, from the release
   // feed the check reads anyway (release-notes.js).
   updater.fullChangelog = true;
-  updater.autoDownload = canInstall();
-  updater.autoInstallOnAppQuit = canInstall();
+  const directInstall = canInstall();
+  const manualMac = process.platform === "darwin" && !directInstall;
+  updater.autoDownload = directInstall;
+  updater.autoInstallOnAppQuit = directInstall;
   updater.on("checking-for-update", () => {});
   const notesFor = (info) => releaseNotes.notesFromRelease(info?.releaseNotes, { current: app.getVersion(), next: info?.version });
-  updater.on("update-available", (info) => dispatch({ type: "available", version: info.version, canInstall: canInstall(), notes: notesFor(info) }));
+  updater.on("update-available", (info) => {
+    const notes = notesFor(info);
+    if (manualMac && (installerDownload || (state.phase === "ready" && state.version === info.version))) return;
+    dispatch({ type: "available", version: info.version, canInstall: directInstall || manualMac, notes });
+    if (manualMac) {
+      installerDownload = downloadInstaller(info, source.url)
+        .then((file) => {
+          installerPath = file;
+          dispatch({ type: "downloaded", version: info.version, notes, installer: true });
+          return openInstaller();
+        })
+        .catch((error) => dispatch({ type: "error", message: error.message }))
+        .finally(() => { installerDownload = null; });
+    }
+  });
   updater.on("download-progress", (p) => dispatch({ type: "progress", percent: p.percent, transferred: p.transferred, total: p.total, bytesPerSecond: p.bytesPerSecond }));
   updater.on("update-not-available", () => dispatch({ type: "not-available" }));
   updater.on("update-downloaded", (info) => dispatch({ type: "downloaded", version: info.version, notes: notesFor(info) }));
@@ -297,6 +322,55 @@ function setupUpdates(options = {}) {
   };
   setTimeout(check, 15_000);
   setInterval(check, SIX_HOURS);
+}
+
+async function downloadInstaller(info, mirror) {
+  const diskImage = info.files?.find((file) => file.url.endsWith(".dmg"));
+  if (!diskImage?.sha512) throw new Error("The release has no checksummed macOS installer.");
+  const base = mirror || `https://${RELEASES}/releases/download/v${info.version}/`;
+  const url = new URL(diskImage.url, base.endsWith("/") ? base : `${base}/`);
+  const { app, net } = electron();
+  const directory = path.join(app.getPath("userData"), "updates");
+  await fs.promises.mkdir(directory, { recursive: true });
+  const file = path.join(directory, "Flowplan-update.dmg");
+  const partial = `${file}.part`;
+  const response = await net.fetch(url.href);
+  if (!response.ok || !response.body) throw new Error(`Installer download failed (HTTP ${response.status}).`);
+  const hash = createHash("sha512");
+  const total = diskImage.size || Number(response.headers.get("content-length")) || 0;
+  const started = Date.now();
+  let lastProgress = started;
+  let received = 0;
+  try {
+    await pipeline(Readable.fromWeb(response.body), async function* (chunks) {
+      for await (const chunk of chunks) {
+        hash.update(chunk);
+        received += chunk.length;
+        const now = Date.now();
+        if (now - lastProgress >= 250) {
+          dispatch({
+            type: "progress",
+            percent: total ? received * 100 / total : 0,
+            transferred: received,
+            total,
+            bytesPerSecond: received * 1000 / (now - started),
+          });
+          lastProgress = now;
+        }
+        yield chunk;
+      }
+    }, fs.createWriteStream(partial));
+    if (hash.digest("base64") !== diskImage.sha512) throw new Error("The installer checksum does not match the release.");
+    await fs.promises.rename(partial, file);
+    return file;
+  } finally {
+    await fs.promises.rm(partial, { force: true });
+  }
+}
+
+async function openInstaller() {
+  const { shell } = electron();
+  if (await shell.openPath(installerPath)) shell.showItemInFolder(installerPath);
 }
 
 // Asks the update source. A failed check or download arrives as the
@@ -325,14 +399,18 @@ function checkForUpdatesNow() {
 // A button of the toast (pages/update.html).
 function act(id) {
   const { shell } = electron();
-  if (id === "restart") return restartToUpdate();
+  if (id === "install") return installUpdate();
   if (id === "notes" || id === "notes-close") return dispatch({ type: id });
   if (id === "download") void shell.openExternal(DOWNLOAD_PAGE);
   dispatch({ type: "dismiss" });
 }
-// "Restart to Update" (toast, menu, tray): only with a downloaded update.
-function restartToUpdate() {
+// A ready update opens its disk image or installs with the native updater.
+function installUpdate() {
   if (!updater || state.phase !== "ready") return false;
+  if (state.installer) {
+    void openInstaller().catch((error) => console.warn("Could not open the update installer", error));
+    return true;
+  }
   // The app quits; electron-updater installs and starts the new version.
   setImmediate(() => updater.quitAndInstall());
   return true;
@@ -345,11 +423,11 @@ function refresh() {
 module.exports = {
   setupUpdates,
   checkForUpdatesNow,
-  restartToUpdate,
+  installUpdate,
   act,
   refresh,
   currentView,
-  status: () => ({ phase: state.phase, version: state.version }),
+  status: () => ({ phase: state.phase, version: state.version, installer: state.installer }),
   feed,
   buildInfo,
   sourceLine,

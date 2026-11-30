@@ -1,15 +1,16 @@
 // Checks the updater of a packaged app: a local update source offers a newer
 // version, "Nach Updates suchen …" finds it and the app offers it in the
 // toast of the window – never in a dialog. Without the right to replace
-// itself (macOS without signature, Linux outside an AppImage) the toast
-// points to the download page. On Linux a second run pretends to be an
+// itself, macOS downloads a verified disk image and opens it for installation;
+// Linux outside an AppImage points to the download page. On Linux a second run pretends to be an
 // AppImage: the update downloads in the background with its progress in the
 // toast and on the taskbar, and the download that does not match its
 // checksum ends in an error in the toast, not a dialog.
 // Usage: FLOWPLAN_APP=<path to the app's executable> node test/update.mjs
 import { _electron as electron } from "playwright";
 import { createServer } from "node:http";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -20,11 +21,16 @@ const feed = { mac: "latest-mac.yml", win: "latest.yml", linux: "latest-linux.ym
 const file = process.platform === "linux" ? "Flowplan-9.9.9.AppImage" : "Flowplan-9.9.9.zip";
 // A download big and slow enough to report progress (about 3 seconds).
 const SIZE = 3 * 1024 * 1024;
+const diskImage = "Flowplan-9.9.9-mac.dmg";
+const diskImageHash = createHash("sha512").update(Buffer.alloc(SIZE, 1)).digest("base64");
 const yml = `version: 9.9.9
 files:
   - url: ${file}
     sha512: AAAA
-    size: ${SIZE}
+    size: ${SIZE}${process.platform === "darwin" ? `
+  - url: ${diskImage}
+    sha512: ${diskImageHash}
+    size: ${SIZE}` : ""}
 path: ${file}
 sha512: AAAA
 releaseDate: '2026-10-14T00:00:00.000Z'
@@ -36,7 +42,7 @@ const server = createServer((req, res) => {
   if (path.endsWith(feed)) {
     res.writeHead(200, { "content-type": "text/yaml" });
     res.end(yml);
-  } else if (path.endsWith(file)) {
+  } else if (path.endsWith(file) || path.endsWith(diskImage)) {
     res.writeHead(200, { "content-type": "application/octet-stream", "content-length": SIZE });
     const chunk = Buffer.alloc(64 * 1024, 1);
     let sent = 0;
@@ -68,10 +74,12 @@ async function run(env = {}) {
   app.process().stderr.on("data", (d) => log.push(String(d)));
   await app.firstWindow();
   // Dialogs are recorded – none may appear; the states of the toast too.
-  await app.evaluate(({ app, dialog, BrowserWindow }) => {
+  await app.evaluate(({ app, dialog, BrowserWindow, shell }) => {
     globalThis.dialogs = [];
     globalThis.states = [];
     globalThis.progress = [];
+    globalThis.installers = [];
+    shell.openPath = async (file) => (globalThis.installers.push(file), "");
     dialog.showMessageBox = async (_win, options) => (globalThis.dialogs.push(options?.message), { response: 1 });
     dialog.showErrorBox = (title, content) => globalThis.dialogs.push(`${title}: ${content}`);
     app.on("flowplan-update", (state) => globalThis.states.push(state));
@@ -115,6 +123,13 @@ const toastTitle = (app) =>
   await sleep(500);
   assert.match((await toastTitle(app)) || "", /9\.9\.9/, "in the toast");
   assert.deepEqual(await app.evaluate(() => globalThis.dialogs), [], "no dialog");
+  if (process.platform === "darwin") {
+    const ready = await until(app, (l) => l.some((s) => s.phase === "ready"), "installer ready");
+    assert.ok(ready.find((s) => s.phase === "ready").view.actions.some((a) => a.id === "install"));
+    const opened = await app.evaluate(() => globalThis.installers);
+    assert.equal(opened.length, 1, "installer opens after the download");
+    assert.equal(createHash("sha512").update(readFileSync(opened[0])).digest("base64"), diskImageHash);
+  }
   await app.close();
   assert.ok(requests.some((r) => new URL(r, "http://x").pathname.endsWith(feed)), `the app asked for ${feed}`);
   console.log(`✔ Update gefunden: ${offered.view.title}`);

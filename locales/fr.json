@@ -327,6 +327,8 @@
   "updates.restartNow": "Redémarrer",
   "updates.ready": "Flowplan {0} est prêt",
   "updates.readyDetail": "S'installe à la fermeture de Flowplan – ou maintenant avec un redémarrage.",
+  "updates.openInstaller": "Ouvrir le programme d’installation",
+  "updates.installerDetail": "L’image disque est prête. Glissez la nouvelle app dans Applications pour la mettre à jour.",
   "updates.failed": "La recherche de mises à jour a échoué",
   "updates.failedDetail": "{0} – la dernière version est aussi disponible sur {1}.",
   "updates.onlyInstalled": "Les mises à jour ne sont disponibles que dans l'application installée",

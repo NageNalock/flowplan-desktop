@@ -13,7 +13,7 @@
 const path = require("node:path");
 
 // data: { tasks: {tasks, more} | null, tasksError, unread, profiles, active,
-// captureLabel, updateReady, signedOut, capture: { queue, history } }
+// captureLabel, updateLabel, signedOut, capture: { queue, history } }
 function trayItems(data, t = (key) => key) {
   const items = [];
   items.push({ id: "tray-capture", label: t("tray.capture"), accelerator: data.captureLabel || undefined, action: "capture" });
@@ -51,7 +51,7 @@ function trayItems(data, t = (key) => key) {
       submenu: data.profiles.map((p) => ({ id: `tray-profile-${p.id}`, label: p.label, type: "radio", checked: p.id === data.active, action: "profile", value: p.id })),
     });
   items.push({ type: "separator" });
-  if (data.updateReady) items.push({ id: "tray-update", label: t("menu.restartToUpdate", data.updateReady), action: "update" });
+  if (data.updateLabel) items.push({ id: "tray-update", label: data.updateLabel, action: "update" });
   items.push({ id: "tray-settings", label: t("menu.settings"), action: "settings" });
   items.push({ id: "tray-quit", label: t("menu.quit"), action: "quit" });
   return items;

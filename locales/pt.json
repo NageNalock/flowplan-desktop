@@ -327,6 +327,8 @@
   "updates.restartNow": "Reiniciar",
   "updates.ready": "O Flowplan {0} está pronto",
   "updates.readyDetail": "É instalado quando sair do Flowplan – ou agora com um reinício.",
+  "updates.openInstaller": "Abrir instalador",
+  "updates.installerDetail": "A imagem de disco está pronta. Arraste a nova aplicação para Aplicações para a atualizar.",
   "updates.failed": "Não foi possível procurar atualizações",
   "updates.failedDetail": "{0} – a versão mais recente também está disponível em {1}.",
   "updates.onlyInstalled": "As atualizações só estão disponíveis na app instalada",

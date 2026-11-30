@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const require = createRequire(import.meta.url);
-const root = new URL("..", import.meta.url).pathname;
+const root = join(import.meta.dirname, "..");
 const guards = require("../guards.js");
 const profiles = require("../profiles.js");
 const strings = require("../strings.js");
@@ -417,7 +417,7 @@ const server = "https://flowplan.example.com";
   assert.equal(feed({ FLOWPLAN_UPDATE_URL: "http://evil.example/" }).url, null);
   assert.equal(feed({ FLOWPLAN_UPDATE_URL: "http://evil.example/" }).ignored, "http://evil.example/");
   assert.equal(feed({ FLOWPLAN_UPDATE_URL: "https://mirror.example/f/" }).url, "https://mirror.example/f/");
-  assert.match(feed({}).label, /github\.com\/yannicschuller\/flowplan-desktop/);
+  assert.match(feed({}).label, /github\.com\/NageNalock\/flowplan-desktop/);
   console.log("✔ Updatequelle nur https");
 }
 

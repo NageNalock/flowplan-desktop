@@ -1524,9 +1524,14 @@ function pageInNewWindow() {
   const url = profile && instancePageUrl(from.webContents.getURL(), profile.server);
   if (url) openPageWindow(profileId, url);
 }
-function updateItems() {
+function updateLabel() {
   const status = updates.status();
-  return status.phase === "ready" ? [{ id: "restart-to-update", label: t("menu.restartToUpdate", status.version || ""), click: () => updates.restartToUpdate() }] : [];
+  if (status.phase !== "ready") return null;
+  return status.installer ? t("updates.openInstaller") : t("menu.restartToUpdate", status.version || "");
+}
+function updateItems() {
+  const label = updateLabel();
+  return label ? [{ id: "restart-to-update", label, click: () => updates.installUpdate() }] : [];
 }
 function buildMenu() {
   const nav = (fn) => () => {
@@ -2083,7 +2088,7 @@ else {
         profiles: state.profiles.map((p) => ({ id: p.id, label: profiles.profileLabel(p) })),
         active: state.activeProfile,
         captureLabel: capture?.label() ? settings().captureShortcut : "",
-        updateReady: updates.status().phase === "ready" ? updates.status().version || " " : null,
+        updateLabel: updateLabel(),
         capture: capture?.trayData(),
       }),
       loadTasks: () => {
@@ -2098,7 +2103,7 @@ else {
         openInbox: () => openFromNotification(state.activeProfile, `${server()}/#inbox`),
         open: () => showMainWindow(),
         profile: (id) => switchProfile(id),
-        update: () => updates.restartToUpdate(),
+        update: () => updates.installUpdate(),
         settings: showSettings,
         quit: () => app.quit(),
         openCaptured: (id) => {

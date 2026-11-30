@@ -327,6 +327,8 @@
   "updates.restartNow": "Neu starten",
   "updates.ready": "Flowplan {0} ist bereit",
   "updates.readyDetail": "Wird beim Beenden installiert – oder jetzt mit einem Neustart.",
+  "updates.openInstaller": "Installationsdatei öffnen",
+  "updates.installerDetail": "Das Image wurde geladen. Ziehe die neue App in den Programme-Ordner.",
   "updates.failed": "Nach Updates suchen hat nicht geklappt",
   "updates.failedDetail": "{0} – die neueste Version gibt es auch unter {1}.",
   "updates.onlyInstalled": "Updates gibt es nur in der installierten App",

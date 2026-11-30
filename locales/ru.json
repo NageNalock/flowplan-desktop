@@ -327,6 +327,8 @@
   "updates.restartNow": "Перезапустить",
   "updates.ready": "Flowplan {0} готов",
   "updates.readyDetail": "Установится при выходе из Flowplan – или сейчас при перезапуске.",
+  "updates.openInstaller": "Открыть установщик",
+  "updates.installerDetail": "Образ диска готов. Перетащите новое приложение в папку «Программы», чтобы обновить его.",
   "updates.failed": "Не удалось проверить обновления",
   "updates.failedDetail": "{0} – последняя версия также доступна на {1}.",
   "updates.onlyInstalled": "Обновления доступны только в установленном приложении",

@@ -6,7 +6,7 @@
 
 **Flowplan as an app for macOS, Windows and Linux.**
 
-[Download](https://flowplan.org/download) · [Releases](https://github.com/yannicschuller/flowplan-desktop/releases) · [Flowplan](https://github.com/yannicschuller/flowplan) · [Documentation](https://docs.flowplan.org/operations#desktop-apps)
+[Download](https://github.com/NageNalock/flowplan-desktop/releases/latest) · [Releases](https://github.com/NageNalock/flowplan-desktop/releases) · [Flowplan](https://github.com/NageNalock/flowplan) · [Documentation](https://docs.flowplan.org/operations#desktop-apps)
 
 [![Français](https://translate.flowplan.org/api/badge?repo=flowplan-desktop&lang=fr)](https://translate.flowplan.org/c/flowplan-desktop/fr) [![简体中文](https://translate.flowplan.org/api/badge?repo=flowplan-desktop&lang=zh)](https://translate.flowplan.org/c/flowplan-desktop/zh) [![Polski](https://translate.flowplan.org/api/badge?repo=flowplan-desktop&lang=pl)](https://translate.flowplan.org/c/flowplan-desktop/pl) [![Português](https://translate.flowplan.org/api/badge?repo=flowplan-desktop&lang=pt)](https://translate.flowplan.org/c/flowplan-desktop/pt) [![Русский](https://translate.flowplan.org/api/badge?repo=flowplan-desktop&lang=ru)](https://translate.flowplan.org/c/flowplan-desktop/ru)  
 Help translate on [translate.flowplan.org](https://translate.flowplan.org).
@@ -21,13 +21,9 @@ Flowplan itself – every new feature – arrives with the server and needs no a
 
 ## Download
 
-[flowplan.org/download](https://flowplan.org/download) detects your system and starts the download of the latest version. All files are in the [latest release](https://github.com/yannicschuller/flowplan-desktop/releases/latest):
+Download `Flowplan-<version>-mac.dmg` for Apple Silicon from the [latest release](https://github.com/NageNalock/flowplan-desktop/releases/latest). Open the disk image and drag Flowplan to Applications.
 
-| System | File | Architectures |
-| --- | --- | --- |
-| macOS 12 or newer | `Flowplan-<version>-mac.dmg` (`.zip` for updates) | Apple Silicon and Intel in one app |
-| Windows 10 or newer | `Flowplan-<version>-windows-setup.exe`, or the `.zip` without installing | x64 and ARM in one installer |
-| Linux | `Flowplan-<version>-linux-<arch>.AppImage`, or the `.tar.gz` | x64 and ARM |
+On first launch, macOS may ask you to allow the unsigned build in **System Settings → Privacy & Security → Open Anyway**.
 
 On first start the app always asks for the address of the Flowplan instance, suggesting `https://app.flowplan.org` (HTTPS; `http://localhost` for local tests). More instances are added as profiles (below). Managed installations suggest their own address with `--server=<URL>` or the environment variable `FLOWPLAN_SERVER`; the first start still shows it for confirmation.
 
@@ -67,8 +63,6 @@ The main window's size and place are remembered in `config.json` (`window`): its
 
 `config.json` keeps `profiles` and `activeProfile`. The single address of version 1.0.4 and older becomes the first profile automatically and keeps the default session, so you stay signed in and the offline copy remains; `server` still mirrors the active profile for older versions. Everything read from the file is checked again: only `http(s)` origins, plain ids, and the session is derived from the id, never taken from the file.
 
-While the apps are not signed and notarized, macOS blocks the first launch: from macOS 15 allow it under **System Settings → Privacy & Security → Open Anyway** (up to macOS 14, right-click → **Open** is enough); if macOS says the app is "damaged", `xattr -dr com.apple.quarantine /Applications/Flowplan.app` removes the quarantine flag. Signing and notarization (below) make this go away. Windows shows SmartScreen (**More info → Run anyway**), and AppImages need to be made executable (`chmod +x Flowplan-*.AppImage`).
-
 ## Notifications
 
 Flowplan delivers system notifications through Web Push, which Electron does not have (there is no push service behind `pushManager.subscribe`). The app therefore asks the instance itself, like the desktop apps of Slack or Notion ([`notifier.js`](notifier.js), decisions in [`notifications.js`](notifications.js)):
@@ -88,7 +82,7 @@ Windows and Linux keep their behaviour: closing the window quits the app, so not
 
 The window offers the page it shows to your iPad and iPhone (and other Macs) – same Apple Account, Handoff on in the system settings: the Flowplan icon in the iPad's Dock or app switcher opens the page in the Flowplan app, without the app the device's browser opens it. The other way round, a page open in the iPad or iPhone app appears on the Mac's Dock and opens here – in the profile of its instance (the window switches profile like a clicked notification); pages of an instance without a profile open in the browser. Only pages of the profile's own instance are offered, never the app's own pages or `/api/` addresses ([`handoff.js`](handoff.js), activity type `app.flowplan.page`, declared under `NSUserActivityTypes` in `package.json` → `build.mac.extendInfo`).
 
-Handoff works only between apps of the **same Apple Developer team**: the signed releases (Developer ID of team `V7N2K54KJN`, the team of the iOS app) – not `npm start` or unsigned builds. Should macOS not offer the app's pages although both are signed, add a Developer ID provisioning profile for `app.flowplan.desktop` (`mac.provisioningProfile`) and the entitlements `com.apple.application-identifier` = `V7N2K54KJN.app.flowplan.desktop` and `com.apple.developer.team-identifier` = `V7N2K54KJN` to `build/entitlements.mac.plist` – the [Touch ID profile](#passkeys-with-touch-id-on-macos) (`MAC_PROVISIONING_PROFILE`) brings exactly these with it.
+Handoff requires apps signed by the same Apple Developer team. The fork's unsigned releases omit this integration.
 
 ## Right-click menu and spelling
 
@@ -212,7 +206,7 @@ How it works ([`device-ai.js`](device-ai.js), decisions in [`device-ai-rules.js`
 - **The bridge.** `window.FlowplanDesktop.ai` exists only on macOS builds that carry the helper, with the setting on, on the pages of the window profile's own instance – the same rules as the rest of `window.FlowplanDesktop`: every call is answered only for the main frame of that origin in that profile's session. It offers `version` (1), `availability()` (`{ available, reason?, languages? }`, with `reason` one of `unsupported-os`, `device-not-eligible`, `apple-intelligence-off`, `model-not-ready`, `unsupported-language`, `error`), `generate({ id, instructions?, prompt, schema?, temperature?, maxTokens? })` (`{ text }`, or `{ json }` with a schema), `stream(request, onChunk)` (`onChunk` gets the text so far; the result is `{ text }`) and `cancel(id)`. Errors are `Error`s with a `code`: `unavailable`, `context-too-long`, `guardrail`, `cancelled`, `busy` or `error`.
 - **Checked twice.** The app checks every request again before the helper sees it: an id of letters and digits, a prompt of at most 24,000 characters and instructions of at most 8,000 (longer ones are `context-too-long`), a temperature between 0 and 2, at most 4,096 tokens, and a schema of the subset the model takes – `object` (at most 50 properties), `array` (with `minItems`/`maxItems`), `string`, `number`, `integer`, `boolean` and string `enum`s, at most six levels and 200 nodes; other keywords are dropped, other types refused. Answers are checked too (known codes and reasons only, size limits).
 - **The helper.** A command-line tool in Swift that talks JSON lines over stdin and stdout. The app starts it on the first request – never at launch, never with the setting off – one request at a time (another one is `busy`; `availability` is always answered), and stops it after five minutes without requests, when the setting goes off and when the app quits. A request ends after two minutes (the helper is then stopped, a new one starts on the next request); a crashed helper is started again on the next request after a short pause (0.5 s, doubling up to 30 s), and after more than five crashes in ten minutes the model counts as unavailable until they are over. A page that goes away or loads another document cancels its request. The helper is only ever stopped by its own process id. It has no network code at all.
-- **Built and signed.** The [release workflow](.github/workflows/release.yml) builds the helper on the macOS runner as a universal binary (`swift build -c release --arch arm64 --arch x86_64` in `native/device-ai`, with Xcode 26 for the macOS 26 SDK; the Intel slice answers `device-not-eligible`, and an older SDK builds a helper that answers `unsupported-os`). electron-builder puts it next to the app's executable as `Flowplan.app/Contents/MacOS/device-ai` (`build.mac.extraFiles`) and signs it with the app – the same Developer ID, the hardened runtime and a secure timestamp – before notarizing; a step after the build checks exactly that with `codesign`. Builds without the helper (Windows, Linux, `npm start` without a built helper) simply have no `ai`.
+- **Packaging.** The [release workflow](.github/workflows/release.yml) builds the helper for Apple Silicon. electron-builder puts it next to the app's executable as `Flowplan.app/Contents/MacOS/device-ai`.
 
 For development on a Mac, `swift build -c release` in `native/device-ai` makes the helper that `npm start` uses (`native/device-ai/.build/release/device-ai`). `FLOWPLAN_DEVICE_AI_HELPER=<path>` points the unpackaged app to another helper – the tests use the stand-in [`test/fake-device-ai.mjs`](test/fake-device-ai.mjs) – and `FLOWPLAN_DEVICE_AI_HELPER=off` hides it; the packaged app ignores the variable.
 
@@ -251,45 +245,7 @@ The bridge method exists on macOS only (`FLOWPLAN_PASSKEY_LINK=1` or `0` decides
 
 ### Passkeys with Touch ID on macOS
 
-Prepared, and **off until the maintainer adds a provisioning profile** (#356). Electron 45 has a platform authenticator of its own on the Mac (`app.configureWebAuthn({ touchID })`): passkeys created in the app window live in the Mac's keychain, bound to its Secure Enclave, and are unlocked with Touch ID – the window can then sign in with those passkeys (`window.FlowplanDesktop.passkeys = "window"`). Unlike on Windows this is the **second** way on the sign-in page: **Mit Passkey anmelden** stays the browser hand-off (the iCloud Keychain, which this authenticator never sees – macOS still names the app in its prompt, “Flowplan” wants to use your passkey for *host*, but offers only the app's own passkeys), and **Mit Touch ID dieser App** / **With this app's Touch ID** below it uses the window's passkey; an unknown passkey links to **Im Browser anmelden** in the error.
-
-What these passkeys are:
-
-- **Device-bound and app-only.** A passkey added in the app exists on this Mac, in this app – not in iCloud Keychain, not in Safari or another browser, not on the iPhone, and not on another Mac. Passkeys saved in iCloud Keychain or a password manager stay unreachable for the app (that would need Apple's associated domains, which cannot list every self-hosted instance); they keep working through **Im Browser anmelden**.
-- **One per profile.** Electron keeps them per session, so each profile (instance) has its own.
-- **Touch ID / Secure Enclave needed**: Apple silicon, or an Intel Mac with a T2 chip. Without one, `PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()` is `false` in the window and the sign-in falls back to the browser.
-- Removing the app does not remove them from the keychain; removing them in the instance's settings makes them useless.
-
-How it switches on – nothing changes before all of this holds:
-
-1. The release workflow finds the secret `MAC_PROVISIONING_PROFILE` (and the build is signed: `CSC_LINK`, `APPLE_TEAM_ID`). Without it the step **Touch ID for passkeys** ends at once: the app is signed with `build/entitlements.mac.plist` alone, no profile is embedded, `build/update.json` is the same as before.
-2. With it, [`scripts/touchid.mjs`](scripts/touchid.mjs) checks the profile (Developer ID, not expired, App ID `<TEAM_ID>.app.flowplan.desktop`, the team, `keychain-access-groups` covering `<TEAM_ID>.app.flowplan.desktop.webauthn`) and stops the build if it does not fit – an app whose entitlements its profile does not cover does not launch. It writes the main app's entitlements (`build/entitlements.mac.plist` plus `keychain-access-groups`, `com.apple.application-identifier`, `com.apple.developer.team-identifier`; the helpers keep `entitlementsInherit`) and names the keychain group in `build/update.json` (`"touchID"`). electron-builder embeds the profile (`-c.mac.provisioningProfile`, `-c.mac.entitlements`); a check after the build looks for the profile, the group in the app's entitlements and none in the helpers.
-3. The app (`sign-in.js`) calls `app.configureWebAuthn` once it is ready – only on macOS, only when `build/update.json` names the group, inside `try`/`catch` – with a prompt in the app's language (“Flowplan” is trying to use your passkey for example.org). Only when that call succeeds do passkeys stay in the window; `FLOWPLAN_PASSKEYS=browser` still sends them to the browser. Unsigned builds and `npm start` never have the key.
-
-**Steps for the maintainer** (Apple Developer account of team `V7N2K54KJN`, the one that signs the releases):
-
-1. [developer.apple.com](https://developer.apple.com/account/resources/identifiers/list) → Certificates, Identifiers & Profiles → **Identifiers**: make sure the App ID `app.flowplan.desktop` exists (or create it: App IDs → App, Bundle ID *Explicit* `app.flowplan.desktop`). No capability needs to be ticked: every provisioning profile already carries the keychain group `<TEAM>.*`, which Touch ID uses ("Keychain Sharing" is an Xcode term, not a switch in the portal).
-2. **Profiles → +** → under *Distribution* **Developer ID** → App ID `app.flowplan.desktop` → the **Developer ID Application** certificate that `CSC_LINK` holds → name it (e.g. *Flowplan Desktop Developer ID*) → **Generate** and download the `.provisionprofile`.
-3. Check it on a Mac: `security cms -D -i Flowplan_Desktop_Developer_ID.provisionprofile | plutil -extract Entitlements xml1 -o - -` should list `com.apple.application-identifier` = `V7N2K54KJN.app.flowplan.desktop` and `keychain-access-groups` with `V7N2K54KJN.*`.
-4. `base64 -i Flowplan_Desktop_Developer_ID.provisionprofile | pbcopy` → repository secret **`MAC_PROVISIONING_PROFILE`** (Settings → Secrets and variables → Actions). `APPLE_TEAM_ID` must be `V7N2K54KJN`.
-5. Run **Actions → Release**. The step *Touch ID for passkeys* prints the profile's name and expiry and the keychain group; the check after the build prints *Touch ID: profile embedded*.
-6. The profile expires with the Developer ID certificate: renew both together (new profile → new secret). Removing the secret switches Touch ID off again with the next release (passkeys created in the app then stop working there; the browser sign-in remains).
-
-**Device test** (a Mac with Touch ID, the release built with the profile, an instance newer than 0.8.13):
-
-- [ ] The app launches from the DMG and after an update from the previous version (no “cannot be opened” – that would be a profile/entitlement mismatch); `spctl -a -vv /Applications/Flowplan.app` says `accepted, source=Notarized Developer ID`.
-- [ ] `codesign -d --entitlements - /Applications/Flowplan.app` lists `keychain-access-groups` `V7N2K54KJN.app.flowplan.desktop.webauthn`; `Contents/embedded.provisionprofile` exists.
-- [ ] The sign-in page shows **Mit Passkey anmelden** (opens the browser, “für Passkeys aus dem Schlüsselbund”) and below it **Mit Touch ID dieser App** (`window.FlowplanDesktop.passkeys` is `"window"`, `window.FlowplanDesktop.os` is `"darwin"` in the developer tools).
-- [ ] **Mit Passkey anmelden** → the browser → an iCloud Keychain passkey → signed in to the app.
-- [ ] Settings → add a passkey: the Touch ID prompt says “Flowplan” is trying to use your passkey for *host* (German system: … deinen Passkey für *host* zu verwenden); the passkey appears in the instance's list.
-- [ ] Sign out, **Mit Touch ID dieser App** → Touch ID → signed in; nothing opened in the browser.
-- [ ] Cancel the Touch ID prompt → error; **Mit Passkey anmelden** (the browser) is still there.
-- [ ] A Touch ID passkey whose entry was removed in the instance → **Dieser Passkey ist hier nicht bekannt.** with **Passkey aus dem Schlüsselbund? Im Browser anmelden**, which opens the browser hand-off and signs in.
-- [ ] Two accounts with passkeys on the same instance: the app asks which one (dialog).
-- [ ] A second profile (another instance) does not see the first profile's passkeys.
-- [ ] Quit and relaunch: the passkey still works. Sign in with e-mail and password and with SSO still works.
-- [ ] A Mac without Touch ID (Intel without T2, or Touch ID off in a VM): the sign-in falls back to the browser.
-- [ ] A release without the secret: the app behaves as before (passkeys in the browser).
+The unsigned releases use the default browser for passkey sign-in. In-app Touch ID requires a signed build with a provisioning profile for the application's bundle ID.
 
 ### How long the app stays signed in
 
@@ -297,58 +253,17 @@ The instance gives the app its long sign-in (by default 90 days without use) onl
 
 ## Updates
 
-The app checks the latest release of this repository 15 seconds after starting, every six hours and via **Nach Updates suchen …** in the menu ([`updates.js`](updates.js), [electron-updater](https://www.electron.build/auto-update)). Nothing pops up in the middle of work: no dialog, no window that takes the focus. A small toast in the bottom corner of the window ([`pages/update.html`](pages/update.html), a view inside the window that never takes the focus by itself) shows the download with percent, size and speed (**Ausblenden** hides it), the progress also shows on the Dock icon or taskbar button, and typing goes on undisturbed.
-
-| Installed as | What happens |
-| --- | --- |
-| Windows installer | Downloads in the background with its progress; once ready the toast, the app menu and the tray offer **Neu starten** / **Neu starten und auf … aktualisieren**; otherwise it installs when the app quits. |
-| Linux AppImage | The same – the AppImage replaces itself. |
-| macOS, signed | The same. |
-| macOS unsigned, Windows ZIP, Linux `.tar.gz` | The toast names the new version with **Zur Download-Seite** ([flowplan.org/download](https://flowplan.org/download)) – once per version, again only when asked. macOS only lets signed apps replace themselves. |
-
-A check from the menu answers in the same toast (up to date, or what failed); automatic checks stay quiet when nothing is new or the connection is missing, a failed download is said in the toast. Updates are found through the files `latest-mac.yml`, `latest.yml` (Windows) and `latest-linux*.yml` that every release carries, next to `.blockmap` files for smaller downloads. `FLOWPLAN_UPDATE_URL` points the app to another source – a folder with the same files, for example a mirror inside a company network. It must start with `https://` (`http://` only for `localhost`, used by `test:update`); anything else is ignored, and the toast always names the source it used.
+The app checks GitHub Releases 15 seconds after starting, every six hours, and via **Check for Updates…** in the menu. When an update is available, it downloads the DMG in the background, shows its progress, and verifies it against the SHA-512 in `latest-mac.yml`. Then it opens the disk image. Quit Flowplan and drag the new app into Applications to replace the installed copy. **Open installer** reopens the downloaded image from the app menu or tray.
 
 ### Trust model of unsigned builds
 
-Until the certificates below exist, a downloaded update is verified only by the SHA-512 in the release feed (`latest*.yml`), fetched over HTTPS from GitHub Releases (or the `https://` mirror in `FLOWPLAN_UPDATE_URL`). There is no code signature to check, so whoever can publish a release of this repository – or whoever controls the mirror – can ship any code to every installed app. Treat the release workflow and the repository's write access accordingly. With `WIN_CSC_LINK` set, electron-updater additionally checks the Windows update's signature against the publisher; with `CSC_LINK`, macOS only installs updates signed by the same team.
-
-## Signing
-
-Releases are unsigned until the repository has these secrets (Settings → Secrets and variables → Actions):
-
-| Secret | For |
-| --- | --- |
-| `CSC_LINK`, `CSC_KEY_PASSWORD` | macOS: Developer ID Application certificate (`.p12`, base64 or a URL) and its password |
-| `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` | macOS notarization |
-| `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD` | Windows code signing certificate |
-| `MAC_PROVISIONING_PROFILE` | optional: macOS Developer ID provisioning profile for `app.flowplan.desktop` (base64) – [Touch ID for passkeys](#passkeys-with-touch-id-on-macos) |
-
-With `CSC_LINK` set, the release workflow marks the macOS app as signed (`build/update.json`) and it updates itself like on Windows. The workflow imports the certificate into a keychain of its own and passes it to electron-builder by name (`CSC_KEYCHAIN`, `CSC_NAME`); the official macOS releases are signed and notarized from 1.0.6 on.
-
-### macOS: no more quarantine warning
-
-Browsers mark every download with `com.apple.quarantine`; Gatekeeper then opens the app without asking only if it is signed with a **Developer ID** and **notarized** by Apple. electron-builder does both (and staples the ticket) as soon as the secrets above are set:
-
-1. Join the [Apple Developer Program](https://developer.apple.com/programs/) (99 USD a year, as a person or an organisation).
-2. On a Mac: Xcode → Settings → Accounts → Manage Certificates → **+** → **Developer ID Application** (or create it under Certificates on developer.apple.com).
-3. In Keychain Access, export that certificate together with its private key as `.p12` with a password. `base64 -i developer-id.p12 | pbcopy` → secret `CSC_LINK`; the password → `CSC_KEY_PASSWORD`.
-4. On [account.apple.com](https://account.apple.com) → Sign-In and Security → **App-Specific Passwords**, create one → `APPLE_APP_SPECIFIC_PASSWORD`; your Apple ID e-mail → `APPLE_ID`; the Team ID (Membership details on developer.apple.com) → `APPLE_TEAM_ID`.
-5. Run **Actions → Release**. Check a download with `spctl -a -vv /Applications/Flowplan.app` – it should say `accepted, source=Notarized Developer ID`.
-
-Windows has the same with SmartScreen: a code signing certificate (`WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD`) removes the warning once the certificate has gathered reputation with Microsoft.
+These macOS builds are unsigned. The app obtains the checksum from GitHub Releases over HTTPS. `FLOWPLAN_UPDATE_URL` can point development builds to an alternative HTTPS update feed or a local test server.
 
 ## Releasing
 
-**Actions → Release → Run workflow** (patch, minor or major):
-
-1. raises the version in `package.json`, commits it on `main` and tags `v1.2.3`,
-2. creates the release as a draft,
-3. builds macOS (with the [Apple Intelligence helper](#apple-intelligence-on-the-mac-optional), signed with the app), Windows and Linux on GitHub's runners and attaches the apps and the update files,
-4. publishes the release once every system is attached.
-
-If a build fails, run the workflow again with **rebuild** set to the version (e.g. `1.0.1`): it builds that version again and completes its draft release instead of raising the version.
-
-Installed apps find the new version within six hours; the download page offers it right away. CI (`ci.yml`) checks every push with a syntax check, the tests without a network (`test:security`, `test:features`, and `test:offline`, `test:profiles`, `test:notifications` and `test:app` under `xvfb-run` where it is installed), that the installed Electron is one of the three majors Electron still patches (anything older than `latest − 2` fails) and a Linux test build. CI and the release workflow run on GitHub's runners; the release workflow is dispatched by maintainers only.
+Pushing to `main` builds the Apple Silicon Mac release. The workflow
+tests the packaged updater before publishing the DMG, ZIP and update
+metadata to [GitHub Releases](https://github.com/NageNalock/flowplan-desktop/releases).
 
 ## Development
 
@@ -368,7 +283,7 @@ npm run test:notifications # notifications in the running app against a stand-in
 npm run test:app           # right-click menu, quick capture (targets, chips, queue, undo, region, voice, quick actions, setup step, hint), tray, links, page windows, files, settings, PDF and the update toast in the running app (Electron; xvfb-run on Linux)
 npm run test:device-ai     # Apple Intelligence: requests checked, the helper process against a stand-in (Node only)
 npm run test:device-ai-app # Apple Intelligence: window.FlowplanDesktop.ai in the running app with the stand-in helper, and the setting (Electron; xvfb-run on Linux)
-npm run dist:mac           # DMG and ZIP (universal), only on macOS
+npm run dist:mac           # DMG and ZIP (Apple Silicon), only on macOS
 npm run dist:win           # installer and ZIP (x64 and ARM)
 npm run dist:linux         # AppImage and tar.gz (x64 and ARM)
 ```

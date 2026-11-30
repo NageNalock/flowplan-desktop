@@ -37,7 +37,7 @@
     "playwright": "^1.64.1"
   },
   "build": {
-    "appId": "app.flowplan.desktop",
+    "appId": "io.github.nagenalock.flowplan.desktop",
     "productName": "Flowplan",
     "copyright": "Flowplan",
     "directories": {
@@ -112,13 +112,13 @@
         {
           "target": "dmg",
           "arch": [
-            "universal"
+            "arm64"
           ]
         },
         {
           "target": "zip",
           "arch": [
-            "universal"
+            "arm64"
           ]
         }
       ],
@@ -240,13 +240,13 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "yannicschuller",
+        "owner": "NageNalock",
         "repo": "flowplan-desktop",
         "releaseType": "release"
       }
     ]
   },
-  "homepage": "https://flowplan.org/download",
+  "homepage": "https://github.com/NageNalock/flowplan-desktop/releases",
   "dependencies": {
     "electron-updater": "^6.8.9"
   },

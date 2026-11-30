@@ -322,7 +322,7 @@ const server = "https://flowplan.example.com";
   assert.equal(updates.taskbarProgress(hidden), 0.424, "hiding the toast keeps the progress on the icon");
   s = updates.reduce(hidden, { type: "downloaded", version: "1.1.0" });
   assert.equal(view(s).title, "Flowplan 1.1.0 is ready", "ready shows again");
-  assert.deepEqual(view(s).actions.map((a) => [a.id, !!a.primary]), [["restart", true], ["later", false]]);
+  assert.deepEqual(view(s).actions.map((a) => [a.id, !!a.primary]), [["install", true], ["later", false]]);
   assert.equal(updates.taskbarProgress(s), -1);
   assert.equal(updates.reduce(s, { type: "error", message: "x" }), s, "a failed later check keeps the update");
   s = updates.reduce(s, { type: "check", manual: false });
@@ -340,8 +340,8 @@ const server = "https://flowplan.example.com";
   let e = updates.reduce(updates.reduce(updates.INITIAL, { type: "check" }), { type: "error", message: "offline" });
   assert.equal(view(e), null, "an automatic check fails quietly");
   e = updates.reduce(updates.reduce(updates.INITIAL, { type: "check", manual: true }), { type: "error", message: "net::ERR" });
-  assert.match(view(e).detail, /net::ERR – the latest version is also available at https:\/\/flowplan\.org\/download/);
-  // Unsigned macOS and the like: the download page, once per version.
+  assert.match(view(e).detail, /net::ERR – the latest version is also available at https:\/\/github\.com\/NageNalock\/flowplan-desktop\/releases\/latest/);
+  // A build with no installer: the download page, once per version.
   let u = updates.reduce(updates.reduce(updates.INITIAL, { type: "check" }), { type: "available", version: "2.0.0", canInstall: false });
   assert.deepEqual(view(u).actions.map((a) => a.id), ["download", "later"]);
   u = updates.reduce(updates.reduce(updates.reduce(u, { type: "dismiss" }), { type: "check" }), { type: "available", version: "2.0.0", canInstall: false });
@@ -361,7 +361,7 @@ const server = "https://flowplan.example.com";
   const notes = require("../release-notes.js");
   const { checkNotes, curatedMarkdown, renderNotes } = await import("../scripts/release-notes.mjs");
   // Every curated file is valid for the release workflow.
-  const dir = join(new URL("..", import.meta.url).pathname, "release-notes");
+  const dir = join(import.meta.dirname, "..", "release-notes");
   const files = readdirSync(dir).filter((f) => f.endsWith(".json"));
   assert.ok(files.includes("1.3.7.json"), "1.3.7 backfilled");
   for (const f of files) {
@@ -420,16 +420,16 @@ const server = "https://flowplan.example.com";
   let s = updates.reduce(updates.INITIAL, { type: "available", version: "1.4.0", canInstall: true, notes: list });
   assert.deepEqual(view(s).actions.map((a) => a.id), ["hide"], "not while downloading");
   s = updates.reduce(s, { type: "downloaded", version: "1.4.0" });
-  assert.deepEqual(view(s).actions.map((a) => a.id), ["notes", "restart", "later"]);
+  assert.deepEqual(view(s).actions.map((a) => a.id), ["notes", "install", "later"]);
   assert.equal(view(s).actions[0].label, "What’s new?");
   assert.equal(view(s).detail, "Contains breaking changes – changes you need to adapt to.");
   assert.equal(view(s).notes, undefined, "folded until asked");
-  assert.deepEqual(view(s, "never").actions.map((a) => a.id), ["restart", "later"], "never: no button");
+  assert.deepEqual(view(s, "never").actions.map((a) => a.id), ["install", "later"], "never: no button");
   assert.equal(view(s, "never").detail, "Installs when Flowplan quits – or now with a restart.");
   const open = updates.reduce(s, { type: "notes" });
   const shown = view(open);
   assert.equal(shown.notesTitle, "New in Flowplan 1.4.0");
-  assert.deepEqual(shown.actions.map((a) => a.id), ["notes-close", "restart", "later"]);
+  assert.deepEqual(shown.actions.map((a) => a.id), ["notes-close", "install", "later"]);
   assert.deepEqual(shown.notes.map((r) => r.version), ["1.4.0", "1.4.0-beta.1", "1.3.9", "1.3.8"]);
   assert.deepEqual(shown.notes[0].sections.map((x) => x.title), ["Breaking changes", "New"]);
   assert.equal(shown.notes[0].title, "Version 1.4.0");
@@ -445,7 +445,7 @@ const server = "https://flowplan.example.com";
   // Without breaking changes the toast keeps its text; a newer update brings its own notes.
   const plain = updates.reduce(updates.INITIAL, { type: "downloaded", version: "1.3.9", notes: list.slice(2) });
   assert.equal(view(plain).detail, "Installs when Flowplan quits – or now with a restart.");
-  assert.deepEqual(view(plain, "breaking").actions.map((a) => a.id), ["restart", "later"], "breaking only, none skipped: no button");
+  assert.deepEqual(view(plain, "breaking").actions.map((a) => a.id), ["install", "later"], "breaking only, none skipped: no button");
   assert.deepEqual(updates.reduce(plain, { type: "available", version: "1.5.0", canInstall: true }).notes, [], "another version's notes are not kept");
   // Unsigned macOS: the download page, with "Was ist neu?" too.
   const manual = updates.reduce(updates.INITIAL, { type: "available", version: "1.4.0", canInstall: false, notes: list });
@@ -456,22 +456,22 @@ const server = "https://flowplan.example.com";
   assert.equal(settings.applyPatch({}, { updateNotes: "never" }).updateNotes, "never");
   assert.equal(settings.applyPatch({ settings: { updateNotes: "never" } }, { updateNotes: 3 }).updateNotes, "never");
   // The toast page puts the notes in as text only.
-  const page = readFileSync(join(new URL("..", import.meta.url).pathname, "pages", "update-page.js"), "utf8");
+  const page = readFileSync(join(import.meta.dirname, "..", "pages", "update-page.js"), "utf8");
   assert.doesNotMatch(page, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|DOMParser|createContextualFragment/, "no HTML from the notes");
   console.log("✔ Was ist neu? im Update-Hinweis");
 }
 
 // The tray's menu.
 {
-  const data = { unread: 3, profiles: [{ id: "a", label: "Work" }, { id: "b", label: "Home" }], active: "b", captureLabel: "CommandOrControl+Shift+Space", updateReady: "1.1.0", tasks: { tasks: [{ text: "Angebot", page: "Projekt", pageId: PAGE, rowId: null, overdue: true }], more: 2 } };
+  const data = { unread: 3, profiles: [{ id: "a", label: "Work" }, { id: "b", label: "Home" }], active: "b", captureLabel: "CommandOrControl+Shift+Space", updateLabel: "Open installer", tasks: { tasks: [{ text: "Angebot", page: "Projekt", pageId: PAGE, rowId: null, overdue: true }], more: 2 } };
   const items = trayItems(data, t);
   const ids = items.map((i) => i.id || "-");
   assert.deepEqual(ids, ["tray-capture", "-", "tray-today", "tray-task", "tray-more-tasks", "-", "tray-inbox", "tray-open", "tray-profiles", "-", "tray-update", "tray-settings", "tray-quit"]);
   assert.equal(items[3].label, "⚠ Angebot");
   assert.equal(items.find((i) => i.id === "tray-inbox").label, "3 unread notifications");
   assert.equal(items.find((i) => i.id === "tray-profiles").submenu.find((p) => p.checked).value, "b");
-  assert.equal(items.find((i) => i.id === "tray-update").label, "Restart to Update to 1.1.0");
-  assert.equal(trayItems({ ...data, tasks: null, tasksError: "signed-out", profiles: [], updateReady: null }, t).find((i) => i.id === "tray-tasks-error").label, "Not signed in");
+  assert.equal(items.find((i) => i.id === "tray-update").label, "Open installer");
+  assert.equal(trayItems({ ...data, tasks: null, tasksError: "signed-out", profiles: [], updateLabel: null }, t).find((i) => i.id === "tray-tasks-error").label, "Not signed in");
   assert.ok(trayItems({ ...data, tasks: { tasks: [], more: 0 } }, t).some((i) => i.id === "tray-no-tasks"));
   console.log("✔ Menü des Symbols");
 }
@@ -968,7 +968,7 @@ const server = "https://flowplan.example.com";
   }
   strings.setLocale("en");
 
-  // The release workflow's part (scripts/touchid.mjs): the profile checked,
+  // The signing helper (scripts/touchid.mjs): the profile checked,
   // the entitlements of the main app, the keychain group in the build info.
   const touchid = await import("../scripts/touchid.mjs");
   const team = "ABCDE12345";
@@ -994,10 +994,6 @@ const server = "https://flowplan.example.com";
   if (process.platform === "darwin") execFileSync("plutil", ["-lint", "-"], { input: entitled });
   assert.deepEqual(touchid.withTouchId({ macSigned: true }, team), { macSigned: true, touchID: group });
   assert.equal(touchIdGroup(touchid.withTouchId({ macSigned: true }, team)), group, "what the workflow writes is what the app reads");
-  // The workflow: the profile and these entitlements only with the secret.
-  const workflow = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
-  assert.match(workflow, /if \[ -z "\$SECRET_MAC_PROVISIONING_PROFILE" \]; then[\s\S]*?exit 0/, "without the secret: nothing");
-  assert.match(workflow, /if \[ "\$RUNNER_OS" = macOS \] && \[ -n "\$\{TOUCHID_PROFILE:-\}" \]; then/, "the profile only when prepared");
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(pkg.build.mac.provisioningProfile, undefined, "no profile in package.json");
   assert.equal(pkg.build.mac.entitlementsInherit, "build/entitlements.mac.plist", "the helpers keep the default entitlements");

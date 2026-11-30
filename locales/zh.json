@@ -327,6 +327,8 @@
   "updates.restartNow": "重新启动",
   "updates.ready": "Flowplan {0} 已准备就绪",
   "updates.readyDetail": "将在退出 Flowplan 时安装——或者现在重新启动以安装。",
+  "updates.openInstaller": "打开安装包",
+  "updates.installerDetail": "磁盘映像已下载。将新版应用拖入「应用程序」完成升级。",
   "updates.failed": "检查更新失败",
   "updates.failedDetail": "{0}——也可以在 {1} 获取最新版本。",
   "updates.onlyInstalled": "只有已安装的应用才能更新",

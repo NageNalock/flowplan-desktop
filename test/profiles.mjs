@@ -215,7 +215,7 @@ let second, third;
 {
   // Saved while minimised somewhere no screen is (flowplan#428): it opens
   // centred on the main screen at the default size instead.
-  writeFileSync(join(dir, "config.json"), JSON.stringify({ ...config(), window: { x: -32000, y: -32000, width: 160, height: 28, maximized: false } }));
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ ...config(), window: { x: -32000, y: -32000, width: 160, height: 28, maximized: false }, onboarding: { setupPending: true } }));
   const app = await launch(`--profile=${third.id}`);
   let window = await windowWith(app, () => document.title === "Instance A");
   assert.equal(await cookieIn(window), "none", "the second account's own session");
@@ -237,6 +237,8 @@ let second, third;
   assert.equal(a.redemptions(), 1);
   assert.equal(config().activeProfile, third.id);
   assert.ok(!JSON.stringify(config()).includes(a.token), "the pasted token is not stored in the profile");
+  assert.equal(config().onboarding.setupPending, false);
+  assert.equal(config().onboarding.setupDone, true, "token sign-in goes straight to the workspace");
   await app.close();
   console.log("✔ --profile beim Start");
 

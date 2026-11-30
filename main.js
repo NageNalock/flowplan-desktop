@@ -1126,6 +1126,7 @@ async function signInWithDesktopToken(profile, token) {
   if (response?.status === 401) throw new Error(t("setup.tokenInvalid"));
   if (!response?.ok || (await response.json().catch(() => null))?.ok !== true) throw new Error(t("setup.tokenUnavailable"));
   await ses.cookies.flushStore();
+  writeConfig({ onboarding: onboarding.setupFinished(readConfig()) });
 }
 
 // Signs the profile out of its instance (best effort) and removes what its
@@ -1798,9 +1799,11 @@ handle("flowplan:add-profile", async (_event, input) => {
   const previous = state;
   const details = { name: input?.name, server: origin, certificate };
   const { state: next, profile } = profiles.addProfile(previous, details);
-  if (token) await signInWithDesktopToken(profile, token);
-  // The first instance: once signed in, the setup's last step follows.
-  writeConfig({ onboarding: onboarding.afterFirstProfile(readConfig(), state.profiles.length) });
+  if (token) {
+    await signInWithDesktopToken(profile, token);
+  } else {
+    writeConfig({ onboarding: onboarding.afterFirstProfile(readConfig(), state.profiles.length) });
+  }
   saveProfiles(state === previous ? next : profiles.addProfile(state, details, profile.id).state);
   replaceWindow(profile);
   return profile.id;

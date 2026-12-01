@@ -63,6 +63,14 @@ The main window's size and place are remembered in `config.json` (`window`): its
 
 `config.json` keeps `profiles` and `activeProfile`. The single address of version 1.0.4 and older becomes the first profile automatically and keeps the default session, so you stay signed in and the offline copy remains; `server` still mirrors the active profile for older versions. Everything read from the file is checked again: only `http(s)` origins, plain ids, and the session is derived from the id, never taken from the file.
 
+## Local MCP
+
+Sign in to a Flowplan instance that supports the desktop MCP endpoint. Under **Settings → Local MCP**, select **Read only** or **Read and write** for that profile and copy the stdio configuration into your MCP client. Keep Flowplan Desktop open while using the connection. To limit a connection to a workspace or space, add `--workspace <id>` or `--space <id>` to the copied arguments.
+
+Use `list_workspaces` to find writable spaces, then call the page, database, record, view, attachment, comment and version tools. `apply_batch` accepts up to 200 writes and returns a receipt for each. Pass a stable `requestId` when retrying a write or batch. A creation returns its ID as soon as it is saved to the desktop queue, so later writes can refer to it. For references between operations in the same batch, provide the desired UUIDs in the creation calls.
+
+Use `get_sync_status` to wait for the server's reply, then read back the result with `readSource: "remote"`. The queue resumes after a restart. Reads can also return pending creations and earlier cached results, marked with `dataSource: "local"`. Attachments are copied to the profile's queue when you submit them, and downloads return a local file path.
+
 ## Notifications
 
 Flowplan delivers system notifications through Web Push, which Electron does not have (there is no push service behind `pushManager.subscribe`). The app therefore asks the instance itself, like the desktop apps of Slack or Notion ([`notifier.js`](notifier.js), decisions in [`notifications.js`](notifications.js)):

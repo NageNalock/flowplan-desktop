@@ -42,6 +42,10 @@ function render(data) {
   // Only where the helper exists (the macOS build); the status line asks it.
   $("device-ai").hidden = !data.deviceAiSupported;
   $("deviceAi").checked = s.deviceAi;
+  $("mcp-mode").value = data.localMcp.mode;
+  $("mcp-mode").disabled = !data.localMcp.available;
+  $("mcp-config").value = data.localMcp.config;
+  $("mcp-config").hidden = !data.localMcp.config;
   if (data.deviceAiSupported && s.deviceAi !== shownAi) void showAiStatus();
   renderQueue(data);
   renderActions(data);
@@ -202,6 +206,15 @@ async function change(patch) {
   }
 }
 for (const id of ["tray", "launchAtLogin", "startHidden", "deviceAi"]) $(id).addEventListener("change", (e) => change({ [id]: e.target.checked }));
+$("mcp-mode").addEventListener("change", async (event) => {
+  error.textContent = "";
+  try {
+    render(await desktop.settings.setMcpMode(event.target.value));
+  } catch (cause) {
+    error.textContent = clean(cause);
+    if (current) render(current);
+  }
+});
 for (const radio of document.querySelectorAll("#update-notes input")) radio.addEventListener("change", () => radio.checked && change({ updateNotes: radio.value }));
 for (const box of document.querySelectorAll("#languages input"))
   box.addEventListener("change", () => change({ spellLanguages: [...document.querySelectorAll("#languages input:checked")].map((b) => b.value) }));

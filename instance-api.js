@@ -207,7 +207,7 @@ function zipStore(entries) {
 
 function createInstanceApi({ origin, fetch }) {
   if (!origin) throw new ApiError("no-profile");
-  async function request(path, { method = "GET", json, body, contentType, timeout = TIMEOUT, key } = {}) {
+  async function fetchResponse(path, { method = "GET", json, body, contentType, timeout = TIMEOUT, key } = {}) {
     const url = new URL(path, origin);
     if (url.origin !== origin) throw new ApiError("server");
     const headers = { Accept: "application/json" };
@@ -227,6 +227,10 @@ function createInstanceApi({ origin, fetch }) {
       throw new ApiError("offline", 0, String(/net::(ERR_[A-Z0-9_]+)/.exec(String(e?.message || ""))?.[1] || e?.cause?.code || e?.code || e?.name || "network"));
     }
     if (response.url && new URL(response.url).origin !== origin) throw new ApiError("server", response.status);
+    return response;
+  }
+  async function request(path, options) {
+    const response = await fetchResponse(path, options);
     const data = await response.json().catch(() => null);
     if (!response.ok) throw new ApiError(kindOf(response.status, data), response.status, text(data?.error, 300));
     if (data === null) throw new ApiError("server", response.status);
@@ -281,6 +285,26 @@ function createInstanceApi({ origin, fetch }) {
   return {
     request,
     bootstrap,
+    desktopMcp(payload, key) {
+      return request("/api/mcp/desktop", { method: "POST", json: payload, key });
+    },
+    async desktopMcpUpload({ accountId, scope, pageId, fileId, file, key }) {
+      const query = new URLSearchParams({ accountId, upload: pageId, ...scope });
+      const body = new FormData();
+      body.set("pageId", pageId);
+      body.set("fileId", fileId);
+      body.set("file", file.blob, file.name);
+      return request(`/api/mcp/desktop?${query}`, { method: "POST", body, timeout: UPLOAD_TIMEOUT, key });
+    },
+    async desktopMcpDownload({ accountId, scope, fileId }) {
+      const query = new URLSearchParams({ accountId, file: fileId, ...scope });
+      const response = await fetchResponse(`/api/mcp/desktop?${query}`, { timeout: UPLOAD_TIMEOUT });
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new ApiError(kindOf(response.status, data), response.status, text(data?.error, 300));
+      }
+      return response;
+    },
     inbox,
     // Quick capture into the inbox; answers with the new record's address.
     async capture(input, today = localDay()) {

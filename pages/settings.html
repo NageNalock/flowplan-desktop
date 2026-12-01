@@ -67,6 +67,17 @@
         </div>
       </section>
 
+      <section>
+        <h2 id="mcp-title" data-i18n="settings.localMcp">Local MCP</h2>
+        <p class="small" data-i18n="settings.localMcpHint">Allow local tools to use this signed-in profile.</p>
+        <select id="mcp-mode" aria-labelledby="mcp-title">
+          <option value="off" data-i18n="settings.shortcutOff">Off</option>
+          <option value="read" data-i18n="settings.mcpRead">Read only</option>
+          <option value="write" data-i18n="settings.mcpWrite">Read and write</option>
+        </select>
+        <textarea id="mcp-config" aria-labelledby="mcp-title" readonly rows="7" hidden></textarea>
+      </section>
+
       <section id="device-ai" hidden>
         <h2 data-i18n="settings.deviceAiTitle">Apple Intelligence (optional)</h2>
         <label class="switch"><input type="checkbox" id="deviceAi" /> <span data-i18n="settings.deviceAi">Use Apple Intelligence on this Mac</span></label>

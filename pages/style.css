@@ -968,7 +968,8 @@ body.hint {
 .action-row input[type="text"],
 .action-row input.action-shortcut,
 .action-row select,
-#action-add {
+#action-add,
+#mcp-mode {
   width: auto;
   min-width: 0;
   flex: 1 1 140px;
@@ -980,6 +981,18 @@ body.hint {
   border: 1px solid var(--border);
   border-radius: 8px;
 }
+#mcp-config {
+  display: block;
+  margin-top: 8px;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: 12px monospace;
+}
+#mcp-config[hidden] { display: none; }
 .action-row button {
   padding: 6px 10px;
   font-size: 12px;

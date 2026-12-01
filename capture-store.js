@@ -30,12 +30,16 @@ function decode(text, cipher) {
   return JSON.parse(cipher.decrypt(Buffer.from(outer.data, "base64")));
 }
 
-function createStore({ dir, cipher, fs = require("node:fs") }) {
+const captureState = (data) => ({
+  queue: Array.isArray(data.queue) ? data.queue : [],
+  history: Array.isArray(data.history) ? data.history : [],
+});
+function createStore({ dir, cipher, fs = require("node:fs"), normalize = captureState }) {
   const file = (profileId) => {
     if (!ID.test(String(profileId))) throw new Error("invalid profile id");
     return path.join(dir, `${profileId}.json`);
   };
-  const empty = () => ({ queue: [], history: [] });
+  const empty = () => normalize({});
   return {
     encrypted: () => !!(cipher && cipher.available),
     load(profileId) {
@@ -47,8 +51,7 @@ function createStore({ dir, cipher, fs = require("node:fs") }) {
         return empty();
       }
       try {
-        const data = decode(text, cipher);
-        return { queue: Array.isArray(data.queue) ? data.queue : [], history: Array.isArray(data.history) ? data.history : [] };
+        return normalize(decode(text, cipher));
       } catch {
         // Kept for the person (or a later key store), never overwritten.
         try {
@@ -61,7 +64,7 @@ function createStore({ dir, cipher, fs = require("node:fs") }) {
       const target = file(profileId);
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       const temporary = `${target}.${process.pid}.tmp`;
-      fs.writeFileSync(temporary, encode({ queue: data.queue || [], history: data.history || [] }, cipher), { mode: 0o600 });
+      fs.writeFileSync(temporary, encode(normalize(data), cipher), { mode: 0o600 });
       fs.renameSync(temporary, target);
     },
     remove(profileId) {

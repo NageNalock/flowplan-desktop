@@ -51,6 +51,8 @@ const { setupHandoff } = require("./handoff");
 const appSettings = require("./settings");
 const contextMenu = require("./context-menu");
 const { createInstanceApi, pageAddress } = require("./instance-api");
+const { setupMcp } = require("./mcp-server");
+const { createHash } = require("node:crypto");
 const { setupCapture } = require("./capture");
 const { createStore: createCaptureStore } = require("./capture-store");
 const { createDeviceKeys } = require("./device-key");
@@ -113,6 +115,25 @@ let deviceKeyStore = null;
 const deviceKeys = () => (deviceKeyStore ??= createDeviceKeys({ dir: path.join(app.getPath("userData"), "device-keys"), cipher: captureCipher() }));
 // The app's own settings (settings.js), checked every time they are read.
 const settings = () => appSettings.settingsOf(readConfig());
+let localMcp = null;
+function mcpMode(profileId) {
+  const modes = readConfig().localMcp;
+  const value = profileId && modes?.[profileId];
+  return value === "read" || value === "write" ? value : "off";
+}
+function mcpSettings() {
+  const profile = activeProfile();
+  const mode = mcpMode(profile?.id);
+  return {
+    mode,
+    available: !!profile,
+    config: profile && mode !== "off" ? JSON.stringify({ mcpServers: { flowplan: {
+      command: process.execPath,
+      args: [path.join(__dirname, "mcp-stdio.js"), "--data-dir", app.getPath("userData"), "--profile", profile.id],
+      env: { ELECTRON_RUN_AS_NODE: "1" },
+    } } }, null, 2) : "",
+  };
+}
 // Addresses are https (or http only for local development).
 function normalizeServer(input) {
   let value = String(input || "").trim();
@@ -1165,6 +1186,10 @@ async function removeProfileAsk(id) {
   notifier?.forgetProfile(id);
   capture?.forgetProfile(id);
   deviceKeys().forget(id);
+  localMcp?.forgetProfile(id);
+  const mcpModes = { ...readConfig().localMcp };
+  delete mcpModes[id];
+  writeConfig({ localMcp: mcpModes });
   if (wasActive || winProfile === id) replaceWindow(activeProfile());
   await forgetSession(profile);
   return true;
@@ -1208,6 +1233,7 @@ function publicSettings(extra = {}) {
     actionLabels: Object.fromEntries(settings().captureActions.map((a) => [a.id, appSettings.shortcutLabel(a.shortcut)])),
     captureQueue: capture ? capture.state().queue : { waiting: 0, failed: 0 },
     captureEncrypted: captureCipher().available,
+    localMcp: mcpSettings(),
     ...extra,
   };
 }
@@ -1849,6 +1875,15 @@ handle("flowplan:sign-in-paste", (_event, text) => signIn.paste(text));
 handle("flowplan:sign-in-cancel", () => signIn.cancel());
 handle("flowplan:settings-get", () => publicSettings());
 handle("flowplan:settings-set", (_event, patch) => changeSettings(patch && typeof patch === "object" ? patch : {}));
+handle("flowplan:mcp-mode", async (_event, mode) => {
+  const profile = activeProfile();
+  if (profile && ["off", "read", "write"].includes(mode)) {
+    if (mode !== "off") await localMcp.start();
+    writeConfig({ localMcp: { ...readConfig().localMcp, [profile.id]: mode } });
+    void localMcp.flush();
+  }
+  return publicSettings();
+}, { window: () => settingsWindow });
 handle("flowplan:check-updates", () => void updates.checkForUpdatesNow());
 // Quick capture: only the capture window; capture.js checks what comes in.
 const captureWindow = { window: () => capture?.window() };
@@ -2061,6 +2096,22 @@ else {
     if (wanted) state = { ...state, activeProfile: wanted.id };
     if (state.profiles.length && (!Array.isArray(config.profiles) || wanted)) writeConfig(profiles.toConfig(state));
     prepareSession(session.defaultSession);
+    localMcp = setupMcp({
+      userData: app.getPath("userData"),
+      cipher: captureCipher(),
+      version: app.getVersion(),
+      getProfile: (id) => id ? profiles.findProfile(state, id) : activeProfile(),
+      listProfiles: () => state.profiles,
+      modeFor: mcpMode,
+      api: apiFor,
+      online: () => net.isOnline(),
+      fingerprint: async (profile) => {
+        const [cookie] = await sessionFor(profile).cookies.get({ url: profile.server, name: "flowplan_session" });
+        return cookie ? createHash("sha256").update(cookie.value).digest("hex") : null;
+      },
+    });
+    if (state.profiles.some((profile) => mcpMode(profile.id) !== "off"))
+      void localMcp.start().catch((error) => console.error("Flowplan Local MCP:", error.message));
     webCacheReady = clearWebCachesOnStart().catch(() => {});
     notifier = setupNotifier({
       getState: () => state,
@@ -2205,6 +2256,7 @@ else {
     quitting = true;
   });
   app.on("will-quit", () => {
+    localMcp?.close();
     capture?.dispose();
     screenShots.dispose();
     globalShortcut.unregisterAll();

@@ -66,6 +66,7 @@ if (location.protocol === "file:")
     settings: {
       get: () => ipcRenderer.invoke("flowplan:settings-get"),
       set: (patch) => ipcRenderer.invoke("flowplan:settings-set", patch),
+      setMcpMode: (mode) => ipcRenderer.invoke("flowplan:mcp-mode", mode),
       checkUpdates: () => ipcRenderer.invoke("flowplan:check-updates"),
       aiStatus: () => ipcRenderer.invoke("flowplan:ai-status"),
       // Quick actions need the instance's targets; the queue can be sent now.

@@ -2,7 +2,7 @@
 // Runs with plain Node – no Electron, no network.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -195,4 +195,63 @@ claude-opus-5-5-high           Claude Opus 5.5 (High)
     rmSync(tmp, { recursive: true, force: true });
   }
   console.log("✔ Generated image capture & Markdown rewrite");
+}
+
+// 6. Isolated runner CODEX_HOME preparation, models_cache parsing, and generated_images capture
+{
+  const tmp = mkdtempSync(join(tmpdir(), "fp-codex-home-"));
+  try {
+    const fakeRealCodex = join(tmp, "real-codex");
+    const fakeUserData = join(tmp, "user-data");
+    mkdirSync(fakeRealCodex, { recursive: true });
+    mkdirSync(fakeUserData, { recursive: true });
+    writeFileSync(join(fakeRealCodex, "auth.json"), JSON.stringify({ token: "test-auth" }));
+    writeFileSync(join(fakeRealCodex, "config.toml"), 'model = "gpt-demo-1"\nmodel_reasoning_effort = "high"\n');
+    writeFileSync(
+      join(fakeRealCodex, "models_cache.json"),
+      JSON.stringify({
+        models: [
+          { slug: "gpt-demo-1", display_name: "GPT Demo 1", visibility: "list" },
+          { slug: "gpt-demo-2", display_name: "GPT Demo 2", visibility: "list" },
+          { slug: "gpt-hidden", display_name: "Hidden", visibility: "hide" },
+        ],
+      })
+    );
+
+    const defaults = runner.readCodexDefaults(fakeRealCodex);
+    assert.equal(defaults.defaultModel, "gpt-demo-1");
+    assert.equal(defaults.defaultEffort, "high");
+    assert.deepEqual(
+      defaults.models.map((m) => m.id),
+      ["gpt-demo-1", "gpt-demo-2"]
+    );
+
+    const isolated = runner.prepareCodexHome(fakeUserData, fakeRealCodex);
+    assert.ok(isolated.endsWith("agent-codex-home"));
+    assert.ok(existsSync(join(isolated, "auth.json")));
+    assert.match(readFileSync(join(isolated, "auth.json"), "utf8"), /test-auth/);
+    assert.match(readFileSync(join(isolated, "config.toml"), "utf8"), /respect_system_proxy = true/);
+
+    // Native Codex image generation under isolated CODEX_HOME/generated_images
+    const genDir = join(isolated, "generated_images", "thread-1");
+    const outDir = join(tmp, "out");
+    mkdirSync(genDir, { recursive: true });
+    mkdirSync(outDir, { recursive: true });
+    const genPng = join(genDir, "exec-img.png");
+    writeFileSync(genPng, Buffer.from("fake-png-bytes"));
+    const captured = runner.collectGeneratedImages({
+      outputDir: outDir,
+      runCwd: outDir,
+      responseMarkdown: "Done",
+      eventLogText: "",
+      startedAtMs: Date.now() - 1000,
+      inputLocalPaths: [],
+      codexHome: isolated,
+    });
+    assert.equal(captured.length, 1);
+    assert.equal(captured[0].name, "exec-img.png");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+  console.log("✔ Isolated CODEX_HOME, models_cache parsing & generated_images capture");
 }

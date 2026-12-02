@@ -244,19 +244,93 @@ function findAgentBinary(kind, envPath = buildAugmentedPath()) {
   return null;
 }
 
-function readCodexDefaults() {
-  const cfgPath = path.join(os.homedir(), ".codex", "config.toml");
+function readCodexDefaults(realCodexHome = "") {
+  const baseDir = realCodexHome || (process.env.CODEX_HOME ? expandHome(process.env.CODEX_HOME) : path.join(os.homedir(), ".codex"));
+  let defaultModel = "";
+  let defaultEffort = "";
   try {
-    const text = fs.readFileSync(cfgPath, "utf8");
+    const text = fs.readFileSync(path.join(baseDir, "config.toml"), "utf8");
     const modelMatch = /^\s*model\s*=\s*"([^"\n]+)"/m.exec(text);
     const effortMatch = /^\s*model_reasoning_effort\s*=\s*"([^"\n]+)"/m.exec(text);
-    return {
-      defaultModel: modelMatch ? modelMatch[1].trim() : "",
-      defaultEffort: effortMatch ? effortMatch[1].trim() : "",
-    };
-  } catch {
-    return { defaultModel: "", defaultEffort: "" };
+    if (modelMatch) defaultModel = modelMatch[1].trim();
+    if (effortMatch) defaultEffort = effortMatch[1].trim();
+  } catch {}
+
+  const models = [];
+  const seen = new Set();
+  const pushModel = (id, label) => {
+    const cleanId = typeof id === "string" ? id.trim() : "";
+    if (!cleanId || seen.has(cleanId)) return;
+    seen.add(cleanId);
+    models.push({ id: cleanId, label: label || cleanId });
+  };
+
+  if (defaultModel) pushModel(defaultModel, `${defaultModel} (local default)`);
+
+  try {
+    const raw = JSON.parse(fs.readFileSync(path.join(baseDir, "models_cache.json"), "utf8"));
+    for (const m of Array.isArray(raw?.models) ? raw.models : []) {
+      if (!m || typeof m.slug !== "string") continue;
+      if (m.visibility && m.visibility !== "list") continue;
+      const slug = m.slug.trim();
+      const name = typeof m.display_name === "string" && m.display_name.trim() ? m.display_name.trim() : slug;
+      pushModel(slug, name === slug ? slug : `${name} (${slug})`);
+    }
+  } catch {}
+
+  return { defaultModel, defaultEffort, models };
+}
+
+function prepareCodexHome(userData, realCodexHome = "") {
+  if (!userData) return "";
+  const runnerHome = path.join(userData, "agent-codex-home");
+  fs.mkdirSync(runnerHome, { recursive: true });
+
+  const sourceHome = realCodexHome || (process.env.CODEX_HOME ? expandHome(process.env.CODEX_HOME) : path.join(os.homedir(), ".codex"));
+  const srcAuth = path.join(sourceHome, "auth.json");
+  const dstAuth = path.join(runnerHome, "auth.json");
+  if (sourceHome && path.resolve(sourceHome) !== path.resolve(runnerHome) && fs.existsSync(srcAuth)) {
+    let needLink = false;
+    try {
+      const st = fs.lstatSync(dstAuth);
+      if (st.isSymbolicLink()) {
+        if (fs.readlinkSync(dstAuth) !== srcAuth) {
+          fs.unlinkSync(dstAuth);
+          needLink = true;
+        }
+      } else {
+        const srcStat = fs.statSync(srcAuth);
+        if (srcStat.mtimeMs > st.mtimeMs) {
+          fs.copyFileSync(srcAuth, dstAuth);
+          if (process.platform !== "win32") {
+            try {
+              fs.chmodSync(dstAuth, 0o600);
+            } catch {}
+          }
+        }
+      }
+    } catch {
+      needLink = true;
+    }
+    if (needLink) {
+      try {
+        fs.symlinkSync(srcAuth, dstAuth);
+      } catch {
+        fs.copyFileSync(srcAuth, dstAuth);
+        if (process.platform !== "win32") {
+          try {
+            fs.chmodSync(dstAuth, 0o600);
+          } catch {}
+        }
+      }
+    }
   }
+
+  const cfgPath = path.join(runnerHome, "config.toml");
+  if (!fs.existsSync(cfgPath)) {
+    fs.writeFileSync(cfgPath, "[features]\nrespect_system_proxy = true\n", { mode: 0o600 });
+  }
+  return runnerHome;
 }
 
 function parseAgyModelsOutput(raw) {
@@ -454,7 +528,7 @@ function extractImagePathsFromText(text, cwd) {
   return found;
 }
 
-function collectGeneratedImages({ outputDir, runCwd, responseMarkdown, eventLogText, startedAtMs, inputLocalPaths, sessionId, scanRunCwd = false }) {
+function collectGeneratedImages({ outputDir, runCwd, responseMarkdown, eventLogText, startedAtMs, inputLocalPaths, sessionId, scanRunCwd = false, codexHome = "" }) {
   const inputReal = new Set();
   for (const p of inputLocalPaths || []) {
     try {
@@ -471,8 +545,11 @@ function collectGeneratedImages({ outputDir, runCwd, responseMarkdown, eventLogT
   // 3. Newly written images in Codex generated_images, agy brain dir, and (only when safe) runCwd
   const cutoff = startedAtMs - 2000;
   if (scanRunCwd && runCwd && runCwd !== outputDir) walkImages(runCwd, 2, cutoff, candidates);
-  const codexGenDir = path.join(os.homedir(), ".codex", "generated_images");
-  if (fs.existsSync(codexGenDir)) walkImages(codexGenDir, 2, cutoff, candidates);
+  const codexGenDirs = [path.join(os.homedir(), ".codex", "generated_images")];
+  if (codexHome) codexGenDirs.unshift(path.join(codexHome, "generated_images"));
+  for (const codexGenDir of codexGenDirs) {
+    if (fs.existsSync(codexGenDir)) walkImages(codexGenDir, 2, cutoff, candidates);
+  }
   if (sessionId) {
     for (const root of [
       path.join(os.homedir(), ".gemini", "antigravity-cli", "brain", sessionId),
@@ -575,10 +652,7 @@ function setupAgentRunner(deps) {
     const dshBin = findAgentBinary("dsh", env.PATH);
 
     const codexDefaults = readCodexDefaults();
-    const codexModels = [];
-    if (codexDefaults.defaultModel) {
-      codexModels.push({ id: codexDefaults.defaultModel, label: `${codexDefaults.defaultModel} (local default)` });
-    }
+    const codexModels = codexDefaults.models;
 
     let agyModels = modelsCache.agyModels;
     if (agyBin && (forceRefresh || Date.now() - modelsCache.at > MODELS_CACHE_MS || !agyModels.length)) {
@@ -826,12 +900,22 @@ function setupAgentRunner(deps) {
         fullPrompt,
       });
 
+      const spawnEnv = { ...probed.env };
+      let runnerCodexHome = "";
+      if (effectiveAgent === "codex") {
+        // Isolate headless Codex runs into userData/agent-codex-home (linking auth.json from ~/.codex)
+        // so desktop MCP servers, notify hooks, or ~/.codex/skills symlinks into TCC-gated folders
+        // cannot block non-interactive runs, while keeping persistent sessions/ for multi-turn resume.
+        runnerCodexHome = prepareCodexHome(deps.userData);
+        if (runnerCodexHome) spawnEnv.CODEX_HOME = runnerCodexHome;
+      }
+
       appendProgress(progressLines, `[start] ${effectiveAgent} · scene=${task.scene}${effectiveModel ? ` · model=${effectiveModel}` : ""}${effectiveEffort ? ` · effort=${effectiveEffort}` : ""}`);
       appendProgress(progressLines, `[cwd] ${runCwd}`);
 
       const child = spawn(cmd.bin, cmd.args, {
         cwd: runCwd,
-        env: probed.env,
+        env: spawnEnv,
         detached: process.platform !== "win32",
         stdio: ["pipe", "pipe", "pipe"],
       });
@@ -1035,6 +1119,7 @@ function setupAgentRunner(deps) {
         inputLocalPaths: inputImages,
         sessionId: detectedSessionId,
         scanRunCwd: runCwd.startsWith(deps.userData),
+        codexHome: runnerCodexHome,
       });
 
       const uploaded = [];
@@ -1317,6 +1402,8 @@ module.exports = {
   parseScutilProxy,
   resolveProxyEnv,
   findAgentBinary,
+  readCodexDefaults,
+  prepareCodexHome,
   parseAgyModelsOutput,
   buildScenePreamble,
   buildAgentCommand,

@@ -205,12 +205,13 @@ function zipStore(entries) {
   return Buffer.concat([...locals, ...centrals, end]);
 }
 
-function createInstanceApi({ origin, fetch }) {
+function createInstanceApi({ origin, fetch, bearerToken } = {}) {
   if (!origin) throw new ApiError("no-profile");
   async function fetchResponse(path, { method = "GET", json, body, contentType, timeout = TIMEOUT, key } = {}) {
     const url = new URL(path, origin);
     if (url.origin !== origin) throw new ApiError("server");
     const headers = { Accept: "application/json" };
+    if (bearerToken) headers.Authorization = `Bearer ${bearerToken}`;
     // The instance checks the origin of every change (lib/auth.ts checkOrigin).
     if (method !== "GET") headers.Origin = origin;
     // The same key for every attempt of one change (lib/idempotency.ts).

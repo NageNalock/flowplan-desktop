@@ -223,7 +223,7 @@ function findAgentBinary(kind, envPath = buildAugmentedPath()) {
     ];
     return candidates.find(isExecutable) || null;
   }
-  if (kind === "hakimi") {
+  if (kind === "hakimi" || kind === "agy") {
     const fromPath = findInPath("agy", envPath);
     if (fromPath) return fromPath;
     const candidates = [
@@ -569,7 +569,7 @@ function setupAgentRunner(deps) {
   async function probeCapabilities(config, forceRefresh = false) {
     const { env, proxy } = await resolveProxyEnv(config);
     const codexBin = findAgentBinary("codex", env.PATH);
-    const agyBin = findAgentBinary("agy", env.PATH);
+    const agyBin = findAgentBinary("hakimi", env.PATH);
     const dshBin = findAgentBinary("dsh", env.PATH);
 
     const codexDefaults = readCodexDefaults();
@@ -719,6 +719,7 @@ function setupAgentRunner(deps) {
       notifyChange();
     } catch (e) {
       rt.lastError = String(e?.detail || e?.message || e);
+      console.error("[Flowplan Agent Runner] heartbeat error:", rt.lastError);
       notifyChange();
     }
   }
@@ -1148,6 +1149,44 @@ function setupAgentRunner(deps) {
     }
   }
 
+  function isPidAlive(pid) {
+    if (!Number.isInteger(pid) || pid <= 0) return false;
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function acquireNodeLock(nodeId) {
+    if (!deps.userData || !nodeId) return true;
+    const lockPath = path.join(deps.userData, `agent-runner-${nodeId}.lock`);
+    try {
+      if (fs.existsSync(lockPath)) {
+        const existingPid = Number(fs.readFileSync(lockPath, "utf8").trim());
+        if (existingPid && existingPid !== process.pid && isPidAlive(existingPid)) {
+          return false;
+        }
+      }
+      fs.mkdirSync(deps.userData, { recursive: true });
+      fs.writeFileSync(lockPath, String(process.pid), "utf8");
+      return true;
+    } catch {
+      return true;
+    }
+  }
+
+  function releaseNodeLock(nodeId) {
+    if (!deps.userData || !nodeId) return;
+    const lockPath = path.join(deps.userData, `agent-runner-${nodeId}.lock`);
+    try {
+      if (fs.existsSync(lockPath) && Number(fs.readFileSync(lockPath, "utf8").trim()) === process.pid) {
+        fs.unlinkSync(lockPath);
+      }
+    } catch {}
+  }
+
   function startProfile(profileId) {
     const profile = deps.getProfile(profileId);
     if (!profile) return;
@@ -1155,6 +1194,12 @@ function setupAgentRunner(deps) {
     if (!cfg.enabled) return stopProfile(profileId);
     const rt = ensureRuntime(profileId);
     if (rt.running) return;
+    if (!acquireNodeLock(cfg.nodeId)) {
+      rt.lastError = "Active in standalone background runner";
+      notifyChange();
+      return;
+    }
+    rt.lockNodeId = cfg.nodeId;
     rt.running = true;
     void sendHeartbeat(profileId, { forceProbe: true }).then(() => void pollOnce(profileId));
     rt.hbTimer = setInterval(() => void sendHeartbeat(profileId), HEARTBEAT_MS);
@@ -1170,6 +1215,10 @@ function setupAgentRunner(deps) {
     if (rt.pollTimer) clearInterval(rt.pollTimer);
     rt.hbTimer = null;
     rt.pollTimer = null;
+    if (rt.lockNodeId) {
+      releaseNodeLock(rt.lockNodeId);
+      rt.lockNodeId = null;
+    }
     if (killActive && rt.activeTask?.child) {
       rt.activeTask.cancelledByStop = true;
       killProcessGroup(rt.activeTask.child);

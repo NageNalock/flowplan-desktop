@@ -264,7 +264,7 @@ function parseAgyModelsOutput(raw) {
   for (const line of cleaned.split("\n")) {
     const trimmed = line.trim();
     if (!trimmed || /fetching available models/i.test(trimmed)) continue;
-    const m = /^([a-z0-9][a-z0-9._-]{2,80})\s{2,}(.+)$/.exec(trimmed);
+    const m = /^([a-z0-9][a-z0-9._-]{2,80})(?:\t+|\s{2,})(.+)$/.exec(trimmed);
     if (!m) continue;
     const id = m[1].trim();
     const label = m[2].trim();

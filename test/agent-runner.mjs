@@ -73,6 +73,10 @@ claude-opus-5-5-high           Claude Opus 5.5 (High)
   assert.equal(parsed.length, 3);
   assert.deepEqual(parsed[0], { id: "gemini-4-neon-xhigh", label: "Gemini 4 Neon (XHigh)" });
   assert.deepEqual(parsed[2], { id: "claude-opus-5-5-high", label: "Claude Opus 5.5 (High)" });
+  // Non-TTY pipe format uses single tabs
+  const tabbed = runner.parseAgyModelsOutput("gemini-4-neon-xhigh\tGemini 4 Neon (XHigh)\nclaude-opus-5-5-high\tClaude Opus 5.5 (High)\n");
+  assert.equal(tabbed.length, 2);
+  assert.deepEqual(tabbed[0], { id: "gemini-4-neon-xhigh", label: "Gemini 4 Neon (XHigh)" });
   console.log("✔ agy models output parser");
 }
 

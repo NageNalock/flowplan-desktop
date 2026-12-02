@@ -1057,3 +1057,45 @@ body.switch.out .switch-cover {
     transition: none;
   }
 }
+
+.agent-runner-box {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.agent-runner-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.agent-runner-row label {
+  min-width: 78px;
+}
+.agent-runner-row input[type="text"],
+.agent-runner-row select {
+  flex: 1;
+  min-width: 150px;
+}
+.agent-runner-dirs {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 6px;
+}
+.agent-runner-dir-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #d8d4cb);
+}
+.agent-runner-dir-path {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

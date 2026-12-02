@@ -43,6 +43,12 @@ function trayItems(data, t = (key) => key) {
   if (data.tasks?.more) items.push({ id: "tray-more-tasks", label: t("tray.moreTasks", data.tasks.more), action: "open-tasks" });
   items.push({ type: "separator" });
   items.push({ id: "tray-inbox", label: data.unread ? t("tray.unread", data.unread) : t("tray.noUnread"), action: "open-inbox" });
+  if (data.agentRunner?.enabled) {
+    const label = data.agentRunner.busy
+      ? t("tray.agentRunnerBusy", (data.agentRunner.activeTaskTitle || "").slice(0, 32) || "…")
+      : t("tray.agentRunnerReady");
+    items.push({ id: "tray-agent-runner", label, action: "open-agents" });
+  }
   items.push({ id: "tray-open", label: t("tray.open"), action: "open" });
   if (data.profiles && data.profiles.length > 1)
     items.push({
@@ -93,6 +99,8 @@ function setupTray(deps) {
           return a.openTasks();
         case "open-inbox":
           return a.openInbox();
+        case "open-agents":
+          return a.openAgents?.();
         case "open":
           return a.open();
         case "profile":

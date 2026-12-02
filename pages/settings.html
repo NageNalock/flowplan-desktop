@@ -78,6 +78,40 @@
         <textarea id="mcp-config" aria-labelledby="mcp-title" readonly rows="7" hidden></textarea>
       </section>
 
+      <section id="agent-runner-section">
+        <h2 data-i18n="settings.agentRunnerTitle">Remote Agent Runner</h2>
+        <p class="small" data-i18n="settings.agentRunnerHint">Allow your signed-in Flowplan account to dispatch local AI agents (Codex, Hakimi / agy, DSH) on this computer.</p>
+        <label class="switch"><input type="checkbox" id="agent-runner-enabled" /> <span data-i18n="settings.agentRunnerEnable">Enable this computer as a Remote Agent node</span></label>
+        <div id="agent-runner-details" class="agent-runner-box">
+          <div class="agent-runner-row">
+            <label for="agent-runner-name" class="small" data-i18n="settings.agentRunnerName">Node name</label>
+            <input type="text" id="agent-runner-name" maxlength="80" />
+          </div>
+          <div class="agent-runner-row">
+            <label for="agent-runner-proxy-mode" class="small" data-i18n="settings.agentRunnerProxy">Proxy</label>
+            <select id="agent-runner-proxy-mode">
+              <option value="auto" data-i18n="settings.agentRunnerProxyAuto">Auto (system proxy)</option>
+              <option value="custom" data-i18n="settings.agentRunnerProxyCustom">Custom URL</option>
+              <option value="off" data-i18n="settings.agentRunnerProxyOff">Off (direct)</option>
+            </select>
+            <input type="text" id="agent-runner-proxy-url" placeholder="http://127.0.0.1:7890" hidden />
+          </div>
+          <div class="agent-runner-workspaces">
+            <div class="row left">
+              <span class="small" data-i18n="settings.agentRunnerWorkspaces">Workspace presets</span>
+              <button type="button" id="agent-runner-add-dir" class="secondary" data-i18n="settings.agentRunnerAddDir">Add folder…</button>
+            </div>
+            <div id="agent-runner-dir-list" class="agent-runner-dirs"></div>
+          </div>
+          <p id="agent-runner-status" class="small" role="status" aria-live="polite"></p>
+          <p id="agent-runner-caps" class="small"></p>
+          <div class="row left">
+            <button type="button" id="agent-runner-probe" class="secondary" data-i18n="settings.agentRunnerProbe">Probe &amp; Reconnect</button>
+            <button type="button" id="agent-runner-stop" class="secondary" data-i18n="settings.agentRunnerStop" hidden>Stop active task</button>
+          </div>
+        </div>
+      </section>
+
       <section id="device-ai" hidden>
         <h2 data-i18n="settings.deviceAiTitle">Apple Intelligence (optional)</h2>
         <label class="switch"><input type="checkbox" id="deviceAi" /> <span data-i18n="settings.deviceAi">Use Apple Intelligence on this Mac</span></label>

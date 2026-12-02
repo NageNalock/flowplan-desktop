@@ -37,6 +37,7 @@ const {
   systemPreferences,
   screen,
   webContents,
+  powerMonitor,
 } = require("electron");
 const path = require("node:path");
 const updates = require("./updates");
@@ -52,6 +53,7 @@ const appSettings = require("./settings");
 const contextMenu = require("./context-menu");
 const { createInstanceApi, pageAddress } = require("./instance-api");
 const { setupMcp } = require("./mcp-server");
+const { setupAgentRunner, cleanRunnerConfig, defaultRunnerConfig } = require("./agent-runner");
 const { createHash } = require("node:crypto");
 const { setupCapture } = require("./capture");
 const { createStore: createCaptureStore } = require("./capture-store");
@@ -116,6 +118,7 @@ const deviceKeys = () => (deviceKeyStore ??= createDeviceKeys({ dir: path.join(a
 // The app's own settings (settings.js), checked every time they are read.
 const settings = () => appSettings.settingsOf(readConfig());
 let localMcp = null;
+let agentRunner = null;
 function mcpMode(profileId) {
   const modes = readConfig().localMcp;
   const value = profileId && modes?.[profileId];
@@ -133,6 +136,26 @@ function mcpSettings() {
       env: { ELECTRON_RUN_AS_NODE: "1" },
     } } }, null, 2) : "",
   };
+}
+function agentRunnerConfigFor(profileId) {
+  const all = readConfig().agentRunner;
+  const saved = profileId && all && typeof all === "object" ? all[profileId] : null;
+  return cleanRunnerConfig(saved, defaultRunnerConfig());
+}
+function saveAgentRunnerConfigFor(profileId, cfg) {
+  if (!profileId) return;
+  const prev = readConfig().agentRunner;
+  const next = prev && typeof prev === "object" ? { ...prev } : {};
+  next[profileId] = cleanRunnerConfig(cfg, defaultRunnerConfig());
+  writeConfig({ agentRunner: next });
+}
+function agentRunnerSettings() {
+  const profile = activeProfile();
+  if (!profile) {
+    return { available: false, config: defaultRunnerConfig(), running: false, busy: false, activeTaskTitle: "", lastHeartbeatAt: 0, lastError: "", capabilities: null };
+  }
+  const status = agentRunner ? agentRunner.statusFor(profile.id) : { config: agentRunnerConfigFor(profile.id), running: false, busy: false, activeTaskTitle: "", lastHeartbeatAt: 0, lastError: "", capabilities: null };
+  return { available: true, ...status };
 }
 // Addresses are https (or http only for local development).
 function normalizeServer(input) {
@@ -1187,9 +1210,12 @@ async function removeProfileAsk(id) {
   capture?.forgetProfile(id);
   deviceKeys().forget(id);
   localMcp?.forgetProfile(id);
+  agentRunner?.forgetProfile(id);
   const mcpModes = { ...readConfig().localMcp };
   delete mcpModes[id];
-  writeConfig({ localMcp: mcpModes });
+  const runners = { ...readConfig().agentRunner };
+  delete runners[id];
+  writeConfig({ localMcp: mcpModes, agentRunner: runners });
   if (wasActive || winProfile === id) replaceWindow(activeProfile());
   await forgetSession(profile);
   return true;
@@ -1234,6 +1260,7 @@ function publicSettings(extra = {}) {
     captureQueue: capture ? capture.state().queue : { waiting: 0, failed: 0 },
     captureEncrypted: captureCipher().available,
     localMcp: mcpSettings(),
+    agentRunner: agentRunnerSettings(),
     ...extra,
   };
 }
@@ -1884,6 +1911,42 @@ handle("flowplan:mcp-mode", async (_event, mode) => {
   }
   return publicSettings();
 }, { window: () => settingsWindow });
+handle("flowplan:agent-runner-set", async (_event, patch) => {
+  const profile = activeProfile();
+  if (profile && patch && typeof patch === "object") {
+    const merged = cleanRunnerConfig({ ...agentRunnerConfigFor(profile.id), ...patch }, agentRunnerConfigFor(profile.id));
+    saveAgentRunnerConfigFor(profile.id, merged);
+    agentRunner?.syncAll();
+    if (merged.enabled) await agentRunner?.probeNow(profile.id);
+    tray?.refresh();
+  }
+  return publicSettings();
+}, { window: () => settingsWindow });
+handle("flowplan:agent-runner-probe", async () => {
+  const profile = activeProfile();
+  if (profile && agentRunner) {
+    if (agentRunnerConfigFor(profile.id).enabled) {
+      await agentRunner.probeNow(profile.id);
+    } else {
+      const probed = await agentRunner.probeCapabilities(agentRunnerConfigFor(profile.id), true);
+      return publicSettings({ agentRunner: { ...agentRunnerSettings(), capabilities: probed.capabilities } });
+    }
+  }
+  return publicSettings();
+}, { window: () => settingsWindow });
+handle("flowplan:agent-runner-stop", () => {
+  const profile = activeProfile();
+  if (profile && agentRunner) agentRunner.stopActiveFor(profile.id);
+  tray?.refresh();
+  return publicSettings();
+}, { window: () => settingsWindow });
+handle("flowplan:agent-runner-pick-dir", async () => {
+  const winRef = settingsWindow && !settingsWindow.isDestroyed() ? settingsWindow : undefined;
+  const res = await dialog.showOpenDialog(winRef, { properties: ["openDirectory"] });
+  if (res.canceled || !res.filePaths?.[0]) return null;
+  const picked = res.filePaths[0];
+  return { path: picked, label: path.basename(picked) || picked };
+}, { window: () => settingsWindow });
 handle("flowplan:check-updates", () => void updates.checkForUpdatesNow());
 // Quick capture: only the capture window; capture.js checks what comes in.
 const captureWindow = { window: () => capture?.window() };
@@ -2112,6 +2175,19 @@ else {
     });
     if (state.profiles.some((profile) => mcpMode(profile.id) !== "off"))
       void localMcp.start().catch((error) => console.error("Flowplan Local MCP:", error.message));
+    agentRunner = setupAgentRunner({
+      userData: app.getPath("userData"),
+      version: app.getVersion(),
+      getProfile: (id) => (id ? profiles.findProfile(state, id) : activeProfile()),
+      listProfiles: () => state.profiles,
+      configFor: agentRunnerConfigFor,
+      saveConfigFor: saveAgentRunnerConfigFor,
+      api: apiFor,
+      online: () => net.isOnline(),
+      onStateChange: () => tray?.refresh(),
+    });
+    agentRunner.syncAll();
+    powerMonitor.on("resume", () => agentRunner?.onWake());
     webCacheReady = clearWebCachesOnStart().catch(() => {});
     notifier = setupNotifier({
       getState: () => state,
@@ -2179,6 +2255,12 @@ else {
         captureLabel: capture?.label() ? settings().captureShortcut : "",
         updateLabel: updateLabel(),
         capture: capture?.trayData(),
+        agentRunner: (() => {
+          const p = activeProfile();
+          if (!p || !agentRunner) return null;
+          const st = agentRunner.statusFor(p.id);
+          return st.config.enabled ? { enabled: true, running: st.running, busy: st.busy, activeTaskTitle: st.activeTaskTitle } : null;
+        })(),
       }),
       loadTasks: () => {
         const profile = activeProfile();
@@ -2190,6 +2272,7 @@ else {
         openTask: (task) => openFromNotification(state.activeProfile, pageAddress(server(), task.pageId, task.rowId)),
         openTasks: () => openFromNotification(state.activeProfile, `${server()}/#tasks`),
         openInbox: () => openFromNotification(state.activeProfile, `${server()}/#inbox`),
+        openAgents: () => openFromNotification(state.activeProfile, `${server()}/#agents`),
         open: () => showMainWindow(),
         profile: (id) => switchProfile(id),
         update: () => updates.installUpdate(),
@@ -2257,6 +2340,7 @@ else {
   });
   app.on("will-quit", () => {
     localMcp?.close();
+    agentRunner?.stopAll();
     capture?.dispose();
     screenShots.dispose();
     globalShortcut.unregisterAll();

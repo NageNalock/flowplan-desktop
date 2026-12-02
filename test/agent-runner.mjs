@@ -1,0 +1,194 @@
+// Unit tests for Flowplan Desktop Remote Agent Runner (agent-runner.js).
+// Runs with plain Node – no Electron, no network.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const require = createRequire(import.meta.url);
+const runner = require("../agent-runner.js");
+
+// 1. Config sanitization & defaults
+{
+  const def = runner.defaultRunnerConfig();
+  assert.equal(def.enabled, false);
+  assert.equal(def.proxyMode, "auto");
+  const cleaned = runner.cleanRunnerConfig({
+    enabled: true,
+    nodeId: "node-1234abcd",
+    name: "Studio Mac",
+    proxyMode: "custom",
+    proxyUrl: "http://127.0.0.1:7890",
+    workspaces: [
+      { id: "w1", label: "Notes", path: "/example/notes" },
+      { id: "w2", label: "Dup", path: "/example/notes" },
+      { id: "w3", label: "", path: "/example/code" },
+    ],
+    stallTimeoutSec: 10,
+  });
+  assert.equal(cleaned.enabled, true);
+  assert.equal(cleaned.proxyUrl, "http://127.0.0.1:7890");
+  assert.equal(cleaned.workspaces.length, 2);
+  assert.equal(cleaned.workspaces[1].label, "code");
+  assert.equal(cleaned.stallTimeoutSec, 60, "clamped to minimum 60s");
+
+  const badProxy = runner.cleanRunnerConfig({ proxyMode: "custom", proxyUrl: "javascript:alert(1)" });
+  assert.equal(badProxy.proxyUrl, "");
+  console.log("✔ Runner config sanitization");
+}
+
+// 2. macOS scutil --proxy parsing
+{
+  const parsed = runner.parseScutilProxy(`
+<dictionary> {
+  HTTPEnable : 1
+  HTTPPort : 8080
+  HTTPProxy : 127.0.0.1
+  HTTPSEnable : 1
+  HTTPSPort : 8080
+  HTTPSProxy : 127.0.0.1
+}`);
+  assert.deepEqual(parsed, { url: "http://127.0.0.1:8080", label: "127.0.0.1:8080" });
+
+  const socksOnly = runner.parseScutilProxy(`
+<dictionary> {
+  HTTPEnable : 0
+  SOCKSEnable : 1
+  SOCKSPort : 1080
+  SOCKSProxy : 127.0.0.1
+}`);
+  assert.deepEqual(socksOnly, { url: "socks5://127.0.0.1:1080", label: "socks5://127.0.0.1:1080" });
+  console.log("✔ Proxy parser");
+}
+
+// 3. agy models output parsing
+{
+  const parsed = runner.parseAgyModelsOutput(`
+\x1b[2K⠋ Fetching available models...
+gemini-4-neon-xhigh            Gemini 4 Neon (XHigh)
+gemini-4-carbon-low            Gemini 4 Carbon (Low)
+claude-opus-5-5-high           Claude Opus 5.5 (High)
+`);
+  assert.equal(parsed.length, 3);
+  assert.deepEqual(parsed[0], { id: "gemini-4-neon-xhigh", label: "Gemini 4 Neon (XHigh)" });
+  assert.deepEqual(parsed[2], { id: "claude-opus-5-5-high", label: "Claude Opus 5.5 (High)" });
+  console.log("✔ agy models output parser");
+}
+
+// 4. Command builders across agents, scenes, models, efforts, and resume
+{
+  const codexNew = runner.buildAgentCommand({
+    agentKind: "codex",
+    binary: "/usr/bin/codex",
+    scene: "draw",
+    model: "gpt-test",
+    effort: "xhigh",
+    sessionId: "",
+    outputDir: "/tmp/out",
+    inputImages: ["/tmp/in/a.png"],
+    lastMsgFile: "/tmp/last.md",
+    fullPrompt: "Draw a chart",
+  });
+  assert.equal(codexNew.args[0], "exec");
+  assert.ok(codexNew.args.includes("-m") && codexNew.args.includes("gpt-test"));
+  assert.ok(codexNew.args.includes('model_reasoning_effort="xhigh"'));
+  assert.ok(codexNew.args.includes("-s") && codexNew.args.includes("workspace-write"));
+  assert.ok(codexNew.args.includes("-i") && codexNew.args.includes("/tmp/in/a.png"));
+  assert.equal(codexNew.stdinText, "Draw a chart");
+
+  const codexResume = runner.buildAgentCommand({
+    agentKind: "codex",
+    binary: "/usr/bin/codex",
+    scene: "code_review",
+    model: "",
+    effort: "high",
+    sessionId: "thread-999",
+    outputDir: "/tmp/out",
+    inputImages: [],
+    lastMsgFile: "/tmp/last.md",
+    fullPrompt: "Follow-up question",
+  });
+  assert.equal(codexResume.args[0], "exec");
+  assert.equal(codexResume.args[1], "resume");
+  assert.ok(!codexResume.args.includes("-s"), "resume uses -c sandbox_mode instead of -s");
+  assert.ok(codexResume.args.includes('sandbox_mode="read-only"'));
+  assert.equal(codexResume.args.at(-2), "thread-999");
+  assert.equal(codexResume.args.at(-1), "-");
+
+  const hakimiCmd = runner.buildAgentCommand({
+    agentKind: "hakimi",
+    binary: "/usr/bin/agy",
+    scene: "research",
+    model: "gemini-4-neon-xhigh",
+    effort: "xhigh",
+    sessionId: "conv-123",
+    outputDir: "/tmp/out",
+    fullPrompt: "Summarize notes",
+  });
+  assert.ok(hakimiCmd.args.includes("--disable-slash-commands"));
+  assert.ok(hakimiCmd.args.includes("--mode") && hakimiCmd.args.includes("auto"));
+  assert.ok(hakimiCmd.args.includes("--sandbox"));
+  assert.ok(hakimiCmd.args.includes("--conversation") && hakimiCmd.args.includes("conv-123"));
+  assert.ok(!hakimiCmd.args.includes("--effort"), "skip redundant --effort when model suffix already encodes it");
+
+  const hakimiWithEffort = runner.buildAgentCommand({
+    agentKind: "hakimi",
+    binary: "/usr/bin/agy",
+    scene: "ops",
+    model: "gemini-pro-orchestrator-neon",
+    effort: "high",
+    sessionId: "",
+    outputDir: "/tmp/out",
+    fullPrompt: "Run checks",
+  });
+  assert.ok(hakimiWithEffort.args.includes("--effort") && hakimiWithEffort.args.includes("high"));
+  assert.ok(!hakimiWithEffort.args.includes("--sandbox"), "ops scene lifts sandbox");
+
+  const dshCmd = runner.buildAgentCommand({
+    agentKind: "dsh",
+    binary: "/usr/bin/dsh",
+    scene: "code_edit",
+    sessionId: "sess-1",
+    outputDir: "/tmp/out",
+    fullPrompt: "Fix test",
+  });
+  assert.ok(dshCmd.args.includes("--approval-policy") && dshCmd.args.includes("never"));
+  assert.ok(dshCmd.args.includes("--session-id") && dshCmd.args.includes("sess-1"));
+  console.log("✔ Command builders for Codex, Hakimi (agy), and DSH");
+}
+
+// 5. Image capture & Markdown URL rewriting
+{
+  const tmp = mkdtempSync(join(tmpdir(), "fp-agent-img-"));
+  try {
+    const outDir = join(tmp, "outputs");
+    const inDir = join(tmp, "inputs");
+    mkdirSync(outDir, { recursive: true });
+    mkdirSync(inDir, { recursive: true });
+    const imgIn = join(inDir, "input.png");
+    const imgOut = join(outDir, "chart.png");
+    writeFileSync(imgIn, Buffer.from("in-png"));
+    writeFileSync(imgOut, Buffer.from("out-png"));
+
+    const found = runner.collectGeneratedImages({
+      outputDir: outDir,
+      runCwd: outDir,
+      responseMarkdown: `Here is the plot:\n![Chart](chart.png)\nAlso input: ${imgIn}`,
+      eventLogText: "",
+      startedAtMs: Date.now() - 5000,
+      inputLocalPaths: [imgIn],
+    });
+    assert.equal(found.length, 1);
+    assert.equal(found[0].name, "chart.png");
+
+    const rewritten = runner.rewriteMarkdownImagePaths(`![Chart](chart.png)\nPath: ${imgOut}`, [
+      { ...found[0], fileId: "11111111-1111-4111-8111-111111111111" },
+    ]);
+    assert.match(rewritten, /!\[Chart\]\(\/api\/files\/11111111-1111-4111-8111-111111111111\)/);
+    assert.ok(!rewritten.includes(imgOut));
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+  console.log("✔ Generated image capture & Markdown rewrite");
+}

@@ -46,6 +46,7 @@ function render(data) {
   $("mcp-mode").disabled = !data.localMcp.available;
   $("mcp-config").value = data.localMcp.config;
   $("mcp-config").hidden = !data.localMcp.config;
+  renderAgentRunner(data.agentRunner);
   if (data.deviceAiSupported && s.deviceAi !== shownAi) void showAiStatus();
   renderQueue(data);
   renderActions(data);
@@ -213,6 +214,89 @@ $("mcp-mode").addEventListener("change", async (event) => {
   } catch (cause) {
     error.textContent = clean(cause);
     if (current) render(current);
+  }
+});
+
+// ---- Remote Agent Runner ----
+function renderAgentRunner(ar) {
+  if (!ar) return;
+  const cfg = ar.config || {};
+  $("agent-runner-enabled").checked = !!cfg.enabled;
+  $("agent-runner-enabled").disabled = !ar.available;
+  $("agent-runner-name").value = cfg.name || "";
+  $("agent-runner-proxy-mode").value = cfg.proxyMode || "auto";
+  $("agent-runner-proxy-url").value = cfg.proxyUrl || "";
+  $("agent-runner-proxy-url").hidden = (cfg.proxyMode || "auto") !== "custom";
+  $("agent-runner-stop").hidden = !ar.busy;
+
+  const statusParts = [];
+  if (!ar.available) statusParts.push(t("settings.actionNeedsSignIn"));
+  else if (!cfg.enabled) statusParts.push(t("settings.agentRunnerOffStatus"));
+  else if (ar.busy) statusParts.push(t("settings.agentRunnerBusyStatus", ar.activeTaskTitle || "…"));
+  else if (ar.lastHeartbeatAt) statusParts.push(t("settings.agentRunnerOnlineStatus", new Date(ar.lastHeartbeatAt).toLocaleTimeString()));
+  else statusParts.push(t("settings.agentRunnerConnecting"));
+  if (ar.lastError) statusParts.push(`(${ar.lastError})`);
+  $("agent-runner-status").textContent = statusParts.join(" ");
+
+  const agents = ar.capabilities?.agents || [];
+  const capSummary = agents.map((a) => `${a.label}: ${a.available ? "✓" : "–"}${a.models?.length ? ` (${a.models.length})` : ""}`).join(" · ");
+  const proxyInfo = ar.capabilities?.proxy ? `Proxy: ${ar.capabilities.proxy.label || ar.capabilities.proxy.mode}` : "";
+  $("agent-runner-caps").textContent = [capSummary, proxyInfo].filter(Boolean).join(" | ");
+
+  const dirList = $("agent-runner-dir-list");
+  const workspaces = Array.isArray(cfg.workspaces) ? cfg.workspaces : [];
+  dirList.replaceChildren(
+    ...workspaces.map((ws, idx) => {
+      const rm = element("button", { type: "button", className: "secondary", textContent: t("settings.actionRemove") });
+      rm.addEventListener("click", () => void updateAgentRunner({ workspaces: workspaces.filter((_, i) => i !== idx) }));
+      return element("div", { className: "agent-runner-dir-item" }, [
+        element("span", { className: "agent-runner-dir-path", textContent: `${ws.label} — ${ws.path}`, title: ws.path }),
+        rm,
+      ]);
+    }),
+  );
+}
+async function updateAgentRunner(patch) {
+  error.textContent = "";
+  try {
+    render(await desktop.settings.setAgentRunner(patch));
+  } catch (cause) {
+    error.textContent = clean(cause);
+    if (current) render(current);
+  }
+}
+$("agent-runner-enabled").addEventListener("change", (e) => void updateAgentRunner({ enabled: e.target.checked }));
+$("agent-runner-name").addEventListener("change", (e) => void updateAgentRunner({ name: e.target.value }));
+$("agent-runner-proxy-mode").addEventListener("change", (e) => {
+  const mode = e.target.value;
+  $("agent-runner-proxy-url").hidden = mode !== "custom";
+  void updateAgentRunner({ proxyMode: mode });
+});
+$("agent-runner-proxy-url").addEventListener("change", (e) => void updateAgentRunner({ proxyUrl: e.target.value }));
+$("agent-runner-add-dir").addEventListener("click", async () => {
+  const picked = await desktop.settings.pickAgentDir();
+  if (!picked?.path || !current?.agentRunner) return;
+  const list = Array.isArray(current.agentRunner.config?.workspaces) ? current.agentRunner.config.workspaces : [];
+  if (list.some((w) => w.path === picked.path)) return;
+  void updateAgentRunner({ workspaces: [...list, { id: `ws-${Date.now()}`, label: picked.label, path: picked.path }] });
+});
+$("agent-runner-probe").addEventListener("click", async () => {
+  error.textContent = "";
+  $("agent-runner-probe").disabled = true;
+  try {
+    render(await desktop.settings.probeAgentRunner());
+  } catch (cause) {
+    error.textContent = clean(cause);
+  } finally {
+    $("agent-runner-probe").disabled = false;
+  }
+});
+$("agent-runner-stop").addEventListener("click", async () => {
+  error.textContent = "";
+  try {
+    render(await desktop.settings.stopAgentRunner());
+  } catch (cause) {
+    error.textContent = clean(cause);
   }
 });
 for (const radio of document.querySelectorAll("#update-notes input")) radio.addEventListener("change", () => radio.checked && change({ updateNotes: radio.value }));

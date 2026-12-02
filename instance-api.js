@@ -305,6 +305,36 @@ function createInstanceApi({ origin, fetch }) {
       }
       return response;
     },
+    // ---- Remote Agent Runner (/api/agents/runner/*) ----
+    agentHeartbeat(payload) {
+      return request("/api/agents/runner/heartbeat", { method: "POST", json: payload, timeout: 15_000 });
+    },
+    agentClaim(payload) {
+      return request("/api/agents/runner/claim", { method: "POST", json: payload, timeout: 15_000 });
+    },
+    agentProgress(payload) {
+      return request("/api/agents/runner/progress", { method: "POST", json: payload, timeout: 15_000 });
+    },
+    agentComplete(payload) {
+      return request("/api/agents/runner/complete", { method: "POST", json: payload, timeout: 30_000 });
+    },
+    async agentUpload({ workspaceId, taskId, turnId, direction = "output", file }) {
+      const fields = { workspaceId: String(workspaceId || ""), direction: direction === "input" ? "input" : "output" };
+      if (taskId) fields.taskId = String(taskId);
+      if (turnId) fields.turnId = String(turnId);
+      const { body, contentType } = multipart(fields, [file]);
+      return request("/api/agents/upload", { method: "POST", body, contentType, timeout: UPLOAD_TIMEOUT });
+    },
+    async agentDownloadFile(fileId) {
+      if (!isId(fileId)) throw new ApiError("rejected", 400, "Invalid file ID");
+      const response = await fetchResponse(`/api/files/${fileId}`, { timeout: UPLOAD_TIMEOUT });
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new ApiError(kindOf(response.status, data), response.status, text(data?.error, 300));
+      }
+      const arr = await response.arrayBuffer();
+      return Buffer.from(arr);
+    },
     inbox,
     // Quick capture into the inbox; answers with the new record's address.
     async capture(input, today = localDay()) {

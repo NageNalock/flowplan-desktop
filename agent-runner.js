@@ -151,6 +151,8 @@ function parseScutilProxy(output) {
 
 async function resolveProxyEnv(config, baseEnv = process.env) {
   const env = { ...baseEnv, PATH: buildAugmentedPath(baseEnv.PATH) };
+  // Never leak ELECTRON_RUN_AS_NODE into child agent CLIs or their spawned tools/MCP servers.
+  delete env.ELECTRON_RUN_AS_NODE;
   const mode = config?.proxyMode || "auto";
   const clearProxy = () => {
     for (const k of ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"]) delete env[k];
@@ -452,7 +454,7 @@ function extractImagePathsFromText(text, cwd) {
   return found;
 }
 
-function collectGeneratedImages({ outputDir, runCwd, responseMarkdown, eventLogText, startedAtMs, inputLocalPaths, sessionId }) {
+function collectGeneratedImages({ outputDir, runCwd, responseMarkdown, eventLogText, startedAtMs, inputLocalPaths, sessionId, scanRunCwd = false }) {
   const inputReal = new Set();
   for (const p of inputLocalPaths || []) {
     try {
@@ -461,14 +463,14 @@ function collectGeneratedImages({ outputDir, runCwd, responseMarkdown, eventLogT
   }
 
   const candidates = [];
-  // 1. Dedicated output directory (always capture everything placed here)
+  // 1. Dedicated output directory (always inside userData; never triggers macOS Documents TCC)
   walkImages(outputDir, 3, 0, candidates);
   // 2. Explicit local image paths referenced in agent response or JSONL tool events
   candidates.push(...extractImagePathsFromText(responseMarkdown, runCwd));
   candidates.push(...extractImagePathsFromText(eventLogText, runCwd));
-  // 3. Newly written images in runCwd, Codex generated_images, and agy brain dir during this turn
+  // 3. Newly written images in Codex generated_images, agy brain dir, and (only when safe) runCwd
   const cutoff = startedAtMs - 2000;
-  if (runCwd && runCwd !== outputDir) walkImages(runCwd, 2, cutoff, candidates);
+  if (scanRunCwd && runCwd && runCwd !== outputDir) walkImages(runCwd, 2, cutoff, candidates);
   const codexGenDir = path.join(os.homedir(), ".codex", "generated_images");
   if (fs.existsSync(codexGenDir)) walkImages(codexGenDir, 2, cutoff, candidates);
   if (sessionId) {
@@ -992,7 +994,14 @@ function setupAgentRunner(deps) {
                 killProcessGroup(child);
               }
             })
-            .catch(() => {});
+            .catch((err) => {
+              // If the task was deleted while running (404), cancel immediately so the runner never leaks an active slot.
+              if (err?.status === 404 && !cancelled) {
+                cancelled = true;
+                appendProgress(progressLines, "[cancel] Task deleted remotely; terminating process group.");
+                killProcessGroup(child);
+              }
+            });
         }, PROGRESS_MS);
 
         child.on("error", (err) => done(null, null, err));
@@ -1025,6 +1034,7 @@ function setupAgentRunner(deps) {
         startedAtMs,
         inputLocalPaths: inputImages,
         sessionId: detectedSessionId,
+        scanRunCwd: runCwd.startsWith(deps.userData),
       });
 
       const uploaded = [];

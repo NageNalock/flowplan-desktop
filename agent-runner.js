@@ -366,7 +366,7 @@ function buildScenePreamble({ scene, outputDir, inputFiles, workdir, isResume })
   if (!isResume) {
     switch (scene) {
       case "research":
-        lines.push("- Scene: Research & Writing (read-only on project files; deliver a clean, well-structured Markdown report).");
+        lines.push("- Scene: Research & Local Check (inspect local files, logs, processes, and local services as needed; do NOT modify existing project source files, and write any generated charts/reports only into the artifact output directory).");
         break;
       case "draw":
         lines.push("- Scene: Draw & Visuals (focus on creating clear, high-resolution images/charts/diagrams and saving every output image file into the artifact output directory).");
@@ -383,6 +383,16 @@ function buildScenePreamble({ scene, outputDir, inputFiles, workdir, isResume })
     }
   }
   return lines.join("\n");
+}
+
+function codexSandboxForScene(scene) {
+  // On macOS, Codex `read-only` Seatbelt blocks `ps`, Unix domain sockets, /tmp temp files,
+  // and even writing artifacts to `outputDir`. Reserve strict `read-only` for `code_review`,
+  // `workspace-write` for isolated git worktree `code_edit`, and `danger-full-access` for
+  // `research`/`draw` (with prompt guardrails keeping project files untouched).
+  if (scene === "code_review") return "read-only";
+  if (scene === "code_edit") return "workspace-write";
+  return "danger-full-access";
 }
 
 function buildAgentCommand({ agentKind, binary, scene, model, effort, sessionId, outputDir, inputImages, lastMsgFile, fullPrompt }) {
@@ -402,8 +412,7 @@ function buildAgentCommand({ agentKind, binary, scene, model, effort, sessionId,
         args.push("--dangerously-bypass-approvals-and-sandbox");
       } else {
         args.push("-c", 'approval_policy="never"');
-        const sb = scene === "code_review" || scene === "research" ? "read-only" : "workspace-write";
-        args.push("-c", `sandbox_mode="${sb}"`);
+        args.push("-c", `sandbox_mode="${codexSandboxForScene(scene)}"`);
       }
       args.push(sessionId, "-");
       return { bin: binary, args, stdinText: fullPrompt };
@@ -414,8 +423,7 @@ function buildAgentCommand({ agentKind, binary, scene, model, effort, sessionId,
       args.push("--dangerously-bypass-approvals-and-sandbox");
     } else {
       args.push("-c", 'approval_policy="never"');
-      const sb = scene === "code_review" || scene === "research" ? "read-only" : "workspace-write";
-      args.push("-s", sb);
+      args.push("-s", codexSandboxForScene(scene));
     }
     args.push("-");
     return { bin: binary, args, stdinText: fullPrompt };
@@ -423,11 +431,11 @@ function buildAgentCommand({ agentKind, binary, scene, model, effort, sessionId,
 
   if (agentKind === "hakimi") {
     const args = ["-p", fullPrompt, "--output-format", "stream-json", "--disable-slash-commands", "--add-dir", outputDir];
-    if (scene === "ops") {
-      args.push("--mode", "auto", "--dangerously-skip-permissions");
-    } else {
-      // Note: `--mode plan` makes agy stop and ask for plan approval; use `auto` + `--sandbox` + non-interactive prompt guardrails.
+    if (scene === "code_review" || scene === "code_edit") {
+      // Note: `--mode plan` makes agy stop and ask for plan approval; use `auto` + `--sandbox` for repo tasks.
       args.push("--mode", "auto", "--sandbox", "--dangerously-skip-permissions");
+    } else {
+      args.push("--mode", "auto", "--dangerously-skip-permissions");
     }
     if (cleanModel) args.push("--model", cleanModel);
     // Only pass --effort if explicitly selected and not already encoded in the model name suffix
@@ -440,9 +448,9 @@ function buildAgentCommand({ agentKind, binary, scene, model, effort, sessionId,
 
   if (agentKind === "dsh") {
     const args = ["--profile", "headless", "--json", "--approval-policy", "never", "--add-dir", outputDir];
-    if (scene === "code_review" || scene === "research") {
+    if (scene === "code_review") {
       args.push("--permission-mode", "read-only");
-    } else if (scene === "draw" || scene === "code_edit") {
+    } else if (scene === "research" || scene === "draw" || scene === "code_edit") {
       args.push("--permission-mode", "workspace-write");
     }
     if (sessionId) args.push("--session-id", sessionId);
@@ -451,6 +459,146 @@ function buildAgentCommand({ agentKind, binary, scene, model, effort, sessionId,
   }
 
   throw new Error(`Unsupported agent kind: ${agentKind}`);
+}
+
+function runnerNodeEnv(baseEnv = process.env) {
+  const env = { ...baseEnv };
+  if (process.versions?.electron) env.ELECTRON_RUN_AS_NODE = "1";
+  return env;
+}
+
+function isUnderRoot(targetPath, rootDir) {
+  if (!targetPath || !rootDir) return false;
+  try {
+    const rel = path.relative(path.resolve(rootDir), path.resolve(targetPath));
+    return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+  } catch {
+    return false;
+  }
+}
+
+// Non-blocking, timeout-guarded directory readability probe.
+// Runs `readdirSync` inside a short-lived child so a macOS TCC prompt/block can NEVER freeze
+// the runner event loop or force a 360s task stall.
+function probeDirAccessible(dirPath, timeoutMs = 1500) {
+  return new Promise((resolve) => {
+    const target = expandHome(dirPath);
+    if (!target) {
+      resolve({ ok: false, reason: "empty path" });
+      return;
+    }
+    const child = spawn(
+      process.execPath,
+      ["-e", 'const fs=require("node:fs");fs.readdirSync(process.argv[1]);', target],
+      {
+        env: runnerNodeEnv(),
+        detached: process.platform !== "win32",
+        stdio: ["ignore", "ignore", "pipe"],
+      },
+    );
+    let settled = false;
+    let errText = "";
+    const finish = (res) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(res);
+    };
+    const timer = setTimeout(() => {
+      try {
+        if (process.platform !== "win32" && child.pid) process.kill(-child.pid, "SIGKILL");
+        else child.kill("SIGKILL");
+      } catch {}
+      finish({ ok: false, reason: "timeout" });
+    }, timeoutMs);
+    if (timer.unref) timer.unref();
+    child.stderr.on("data", (d) => {
+      errText += d.toString("utf8");
+      if (errText.length > 500) errText = errText.slice(-500);
+    });
+    child.on("error", (err) => finish({ ok: false, reason: String(err?.message || err) }));
+    child.on("close", (code) => {
+      if (code === 0) finish({ ok: true });
+      else finish({ ok: false, reason: errText.trim().split(/\r?\n/).pop() || `exit ${code}` });
+    });
+  });
+}
+
+// Timeout-guarded file reader for image uploads.
+// Files inside safe roots (userData / tmpdir) are read directly; any external path
+// (e.g. a Markdown link pointing into ~/Documents) is read inside a short-lived child with a
+// hard timeout so macOS TCC can NEVER deadlock the runner main event loop.
+function readFileBounded(filePath, { maxBytes = MAX_IMAGE_BYTES, timeoutMs = 5000, safeRoots = [] } = {}) {
+  const resolved = path.resolve(filePath);
+  const allSafe = [os.tmpdir(), "/private/tmp", ...safeRoots].filter(Boolean);
+  if (allSafe.some((root) => isUnderRoot(resolved, root))) {
+    try {
+      const st = fs.statSync(resolved);
+      if (!st.isFile() || st.size <= 0 || st.size > maxBytes) {
+        return Promise.reject(new Error(`Invalid file size (${st.size})`));
+      }
+      return Promise.resolve(fs.readFileSync(resolved));
+    } catch (err) {
+      return Promise.reject(err);
+    }
+  }
+
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      process.execPath,
+      [
+        "-e",
+        'const fs=require("node:fs");const p=process.argv[1];const max=Number(process.argv[2]);const st=fs.statSync(p);if(!st.isFile()||st.size<=0||st.size>max){process.exit(3);}process.stdout.write(fs.readFileSync(p));',
+        resolved,
+        String(maxBytes),
+      ],
+      {
+        env: runnerNodeEnv(),
+        detached: process.platform !== "win32",
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    let settled = false;
+    const chunks = [];
+    let total = 0;
+    let errText = "";
+    const killHard = () => {
+      try {
+        if (process.platform !== "win32" && child.pid) process.kill(-child.pid, "SIGKILL");
+        else child.kill("SIGKILL");
+      } catch {}
+    };
+    const finish = (err, buf) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (err) reject(err);
+      else resolve(buf);
+    };
+    const timer = setTimeout(() => {
+      killHard();
+      finish(new Error(`Timed out reading file after ${timeoutMs}ms (macOS folder permission may be missing)`));
+    }, timeoutMs);
+    if (timer.unref) timer.unref();
+    child.stdout.on("data", (chunk) => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        killHard();
+        finish(new Error(`File exceeds max size (${maxBytes} bytes)`));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    child.stderr.on("data", (d) => {
+      errText += d.toString("utf8");
+      if (errText.length > 400) errText = errText.slice(-400);
+    });
+    child.on("error", (err) => finish(err));
+    child.on("close", (code) => {
+      if (code === 0 && total > 0) finish(null, Buffer.concat(chunks, total));
+      else finish(new Error(errText.trim().split(/\r?\n/).pop() || `Unreadable file (exit ${code})`));
+    });
+  });
 }
 
 function killProcessGroup(child) {
@@ -497,8 +645,9 @@ function walkImages(dir, maxDepth, minMtimeMs, results, depth = 0) {
 function extractImagePathsFromText(text, cwd) {
   if (!text) return [];
   const found = [];
-  // Match absolute paths, file:// URLs, and Markdown image targets pointing to local image files
+  // Match absolute paths, file:// URLs, angle-bracket links (<...>), and Markdown image targets pointing to local image files
   const patterns = [
+    /!?\[[^\]]*\]\(<((?:file:\/\/|\/)[^>\r\n]+\.(?:png|jpe?g|webp|gif|svg|avif))>\)/gi,
     /!\[[^\]]*\]\((file:\/\/[^)\s]+|\/[^)\s]+|[^)\s]+\.(?:png|jpe?g|webp|gif|svg|avif))\)/gi,
     /(?:file:\/\/)?(\/(?:Users|home|tmp|var|private)[^\s"'`<>()[\]]+\.(?:png|jpe?g|webp|gif|svg|avif))/gi,
   ];
@@ -580,7 +729,12 @@ function rewriteMarkdownImagePaths(markdown, uploadedList) {
   let out = String(markdown || "");
   for (const item of uploadedList) {
     const fileUrl = `/api/files/${item.fileId}`;
-    const variants = [...new Set([item.origPath, item.realPath, `file://${item.realPath}`, `file://${item.origPath}`])];
+    const rawVariants = [...new Set([item.origPath, item.realPath, `file://${item.realPath}`, `file://${item.origPath}`])];
+    const variants = [];
+    for (const v of rawVariants) {
+      if (!v) continue;
+      variants.push(`<${v}>`, v);
+    }
     for (const v of variants) {
       if (v && out.includes(v)) {
         out = out.split(v).join(fileUrl);
@@ -697,11 +851,17 @@ function setupAgentRunner(deps) {
       },
     ];
 
-    const workspaces = (config.workspaces || []).slice();
-    if (!workspaces.length) {
+    const rawWorkspaces = (config.workspaces || []).slice();
+    if (!rawWorkspaces.length) {
       const docsDir = path.join(os.homedir(), "Documents");
-      if (fs.existsSync(docsDir)) workspaces.push({ id: "documents", label: "Documents", path: docsDir });
+      if (fs.existsSync(docsDir)) rawWorkspaces.push({ id: "documents", label: "Documents", path: docsDir });
     }
+    const workspaces = await Promise.all(
+      rawWorkspaces.map(async (ws) => {
+        const check = await probeDirAccessible(ws.path, 1500);
+        return { ...ws, accessible: check.ok };
+      }),
+    );
 
     return {
       env,
@@ -858,21 +1018,33 @@ function setupAgentRunner(deps) {
         }
       }
 
-      // Resolve working directory safely
+      // Resolve working directory safely & run non-blocking readability preflight (fails fast in <=2s if macOS TCC blocks it)
       const fallbackWorkdir = expandHome(cfg.defaultWorkdir) || (cfg.workspaces?.[0]?.path ? expandHome(cfg.workspaces[0].path) : "") || path.join(os.homedir(), "Documents");
       const requestedDir = expandHome(task.workdir) || fallbackWorkdir;
       const validDir = requestedDir && fs.existsSync(requestedDir) && fs.statSync(requestedDir).isDirectory() ? requestedDir : os.homedir();
 
       if (task.scene === "draw") {
         runCwd = outputDir;
-      } else if (task.scene === "code_edit") {
-        const prepared = await prepareCodeEditWorkdir(deps.userData, task.id, validDir);
-        runCwd = prepared.cwd;
-        gitBranch = prepared.gitBranch;
-        worktreePath = prepared.worktreePath;
-        if (gitBranch) appendProgress(progressLines, `[git] Isolated worktree branch: ${gitBranch}`);
       } else {
-        runCwd = validDir;
+        const dirCheck = await probeDirAccessible(validDir, 2000);
+        if (!dirCheck.ok) {
+          const hint =
+            dirCheck.reason === "timeout"
+              ? "timed out waiting for macOS privacy/folder permission"
+              : dirCheck.reason;
+          throw new Error(
+            `Working directory "${validDir}" is not accessible by the local runner (${hint}). Grant folder access on the host Mac or choose an accessible workspace.`,
+          );
+        }
+        if (task.scene === "code_edit") {
+          const prepared = await prepareCodeEditWorkdir(deps.userData, task.id, validDir);
+          runCwd = prepared.cwd;
+          gitBranch = prepared.gitBranch;
+          worktreePath = prepared.worktreePath;
+          if (gitBranch) appendProgress(progressLines, `[git] Isolated worktree branch: ${gitBranch}`);
+        } else {
+          runCwd = validDir;
+        }
       }
 
       const preamble = buildScenePreamble({
@@ -1026,6 +1198,8 @@ function setupAgentRunner(deps) {
         for (const line of text.split(/\r?\n/)) {
           const clean = line.trim();
           if (!clean) continue;
+          // Suppress harmless Codex rollout noise that otherwise drowns real command progress
+          if (/codex_core::session: failed to record rollout items:/i.test(clean)) continue;
           stderrTail.push(clean);
           if (stderrTail.length > 60) stderrTail.shift();
           appendProgress(progressLines, `[stderr] ${clean.slice(0, 300)}`);
@@ -1123,11 +1297,16 @@ function setupAgentRunner(deps) {
       });
 
       const uploaded = [];
+      const safeImageRoots = [outputDir, deps.userData, runnerCodexHome].filter(Boolean);
       for (const img of captured) {
         try {
           const ext = path.extname(img.name).toLowerCase();
           const mime = MIME_BY_EXT[ext] || "application/octet-stream";
-          const bytes = fs.readFileSync(img.realPath);
+          const bytes = await readFileBounded(img.realPath, {
+            maxBytes: MAX_IMAGE_BYTES,
+            timeoutMs: 5000,
+            safeRoots: safeImageRoots,
+          });
           const upRes = await api.agentUpload({
             workspaceId: wid,
             taskId: task.id,
@@ -1139,7 +1318,7 @@ function setupAgentRunner(deps) {
             uploaded.push({ ...img, fileId: upRes.attachment.fileId });
           }
         } catch (err) {
-          appendProgress(progressLines, `[warn] Failed to upload image ${img.name}: ${err?.message || err}`);
+          appendProgress(progressLines, `[warn] Skipped unreadable/failed image ${img.name}: ${err?.message || err}`);
         }
       }
 
@@ -1406,7 +1585,10 @@ module.exports = {
   prepareCodexHome,
   parseAgyModelsOutput,
   buildScenePreamble,
+  codexSandboxForScene,
   buildAgentCommand,
+  probeDirAccessible,
+  readFileBounded,
   collectGeneratedImages,
   rewriteMarkdownImagePaths,
   setupAgentRunner,

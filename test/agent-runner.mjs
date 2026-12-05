@@ -97,9 +97,23 @@ claude-opus-5-5-high           Claude Opus 5.5 (High)
   assert.equal(codexNew.args[0], "exec");
   assert.ok(codexNew.args.includes("-m") && codexNew.args.includes("gpt-test"));
   assert.ok(codexNew.args.includes('model_reasoning_effort="xhigh"'));
-  assert.ok(codexNew.args.includes("-s") && codexNew.args.includes("workspace-write"));
+  assert.ok(codexNew.args.includes("-s") && codexNew.args.includes("danger-full-access"));
   assert.ok(codexNew.args.includes("-i") && codexNew.args.includes("/tmp/in/a.png"));
   assert.equal(codexNew.stdinText, "Draw a chart");
+
+  const codexEdit = runner.buildAgentCommand({
+    agentKind: "codex",
+    binary: "/usr/bin/codex",
+    scene: "code_edit",
+    model: "",
+    effort: "",
+    sessionId: "",
+    outputDir: "/tmp/out",
+    inputImages: [],
+    lastMsgFile: "/tmp/last.md",
+    fullPrompt: "Edit code",
+  });
+  assert.ok(codexEdit.args.includes("-s") && codexEdit.args.includes("workspace-write"));
 
   const codexResume = runner.buildAgentCommand({
     agentKind: "codex",
@@ -123,12 +137,12 @@ claude-opus-5-5-high           Claude Opus 5.5 (High)
   const hakimiCmd = runner.buildAgentCommand({
     agentKind: "hakimi",
     binary: "/usr/bin/agy",
-    scene: "research",
+    scene: "code_review",
     model: "gemini-4-neon-xhigh",
     effort: "xhigh",
     sessionId: "conv-123",
     outputDir: "/tmp/out",
-    fullPrompt: "Summarize notes",
+    fullPrompt: "Review repo",
   });
   assert.ok(hakimiCmd.args.includes("--disable-slash-commands"));
   assert.ok(hakimiCmd.args.includes("--mode") && hakimiCmd.args.includes("auto"));
@@ -136,18 +150,18 @@ claude-opus-5-5-high           Claude Opus 5.5 (High)
   assert.ok(hakimiCmd.args.includes("--conversation") && hakimiCmd.args.includes("conv-123"));
   assert.ok(!hakimiCmd.args.includes("--effort"), "skip redundant --effort when model suffix already encodes it");
 
-  const hakimiWithEffort = runner.buildAgentCommand({
+  const hakimiResearch = runner.buildAgentCommand({
     agentKind: "hakimi",
     binary: "/usr/bin/agy",
-    scene: "ops",
+    scene: "research",
     model: "gemini-pro-orchestrator-neon",
     effort: "high",
     sessionId: "",
     outputDir: "/tmp/out",
-    fullPrompt: "Run checks",
+    fullPrompt: "Check local logs",
   });
-  assert.ok(hakimiWithEffort.args.includes("--effort") && hakimiWithEffort.args.includes("high"));
-  assert.ok(!hakimiWithEffort.args.includes("--sandbox"), "ops scene lifts sandbox");
+  assert.ok(hakimiResearch.args.includes("--effort") && hakimiResearch.args.includes("high"));
+  assert.ok(!hakimiResearch.args.includes("--sandbox"), "research scene allows local inspection without sandbox");
 
   const dshCmd = runner.buildAgentCommand({
     agentKind: "dsh",
@@ -186,15 +200,40 @@ claude-opus-5-5-high           Claude Opus 5.5 (High)
     assert.equal(found.length, 1);
     assert.equal(found[0].name, "chart.png");
 
-    const rewritten = runner.rewriteMarkdownImagePaths(`![Chart](chart.png)\nPath: ${imgOut}`, [
+    const rewritten = runner.rewriteMarkdownImagePaths(`![Chart](chart.png)\n[Report](<${imgOut}>)\nPath: ${imgOut}`, [
       { ...found[0], fileId: "11111111-1111-4111-8111-111111111111" },
     ]);
     assert.match(rewritten, /!\[Chart\]\(\/api\/files\/11111111-1111-4111-8111-111111111111\)/);
+    assert.match(rewritten, /\[Report\]\(\/api\/files\/11111111-1111-4111-8111-111111111111\)/);
     assert.ok(!rewritten.includes(imgOut));
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
   console.log("✔ Generated image capture & Markdown rewrite");
+}
+
+// 7. Non-blocking directory probe & bounded image reader
+{
+  const tmp = mkdtempSync(join(tmpdir(), "fp-probe-"));
+  try {
+    const ok = await runner.probeDirAccessible(tmp, 2000);
+    assert.equal(ok.ok, true);
+    const missing = await runner.probeDirAccessible(join(tmp, "does-not-exist"), 2000);
+    assert.equal(missing.ok, false);
+
+    const imgFile = join(tmp, "sample.png");
+    writeFileSync(imgFile, Buffer.from("png-bytes-123"));
+    // Direct safe-root read
+    const directBuf = await runner.readFileBounded(imgFile, { safeRoots: [tmp], timeoutMs: 3000 });
+    assert.equal(directBuf.toString("utf8"), "png-bytes-123");
+    // Child-process bounded read on an external file (outside tmpdir/safeRoots)
+    const extBuf = await runner.readFileBounded(join(process.cwd(), "package.json"), { safeRoots: [], timeoutMs: 3000 });
+    assert.match(extBuf.toString("utf8"), /flowplan-desktop/);
+    await assert.rejects(() => runner.readFileBounded(join(tmp, "missing.png"), { safeRoots: [], timeoutMs: 2000 }));
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+  console.log("✔ Directory accessibility probe & bounded file reader");
 }
 
 // 6. Isolated runner CODEX_HOME preparation, models_cache parsing, and generated_images capture

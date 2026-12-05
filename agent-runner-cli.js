@@ -18,6 +18,7 @@ function parseArgs(argv) {
     else if (k === "--profile" && argv[i + 1]) out.profileId = argv[++i];
     else if (k === "--token-file" && argv[i + 1]) out.tokenFile = argv[++i];
     else if (k === "--server" && argv[i + 1]) out.server = argv[++i];
+    else if (k === "--version" && argv[i + 1]) out.version = argv[++i];
   }
   return out;
 }
@@ -76,7 +77,7 @@ const api = createInstanceApi({
 
 const runner = setupAgentRunner({
   userData: dataDir,
-  version: pkg.version || "",
+  version: args.version || process.env.FLOWPLAN_APP_VERSION || pkg.version || "",
   getProfile: (id) => (!id || id === profile.id ? profile : null),
   listProfiles: () => [profile],
   configFor: (id) => {

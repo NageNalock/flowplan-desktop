@@ -327,12 +327,11 @@ function createQuantLabSync() {
         const bytesTotal = files.reduce((s, f) => s + Number(f.bytes || 0), 0);
         let bytesDone = 0;
 
-        for (let i = 0; i < files.length; i++) {
-          const f = files[i];
+        const toDownload = [];
+        for (const f of files) {
           const dest = safeDatasetPath(dsRoot, f.path);
           const expectedBytes = Number(f.bytes || 0);
           const expectedSha = String(f.sha256 || "");
-
           if (fs.existsSync(dest)) {
             try {
               const st = fs.statSync(dest);
@@ -343,40 +342,52 @@ function createQuantLabSync() {
               }
             } catch {}
           }
-
-          emit({
-            phase: "datasets",
-            message: `正在同步 ${f.path} (${i + 1}/${files.length})…`,
-            current: i + 1,
-            total: files.length,
-            bytesDone,
-            bytesTotal,
-          });
-
-          const fileUrl = new URL(
-            `/api/quant-lab/dataset-file?workspaceId=${encodeURIComponent(workspaceId)}&path=${encodeURIComponent(f.path)}`,
-            origin,
-          );
-          const resp = await fetch(fileUrl.href, {
-            method: "GET",
-            redirect: "error",
-            cache: "no-store",
-            signal: AbortSignal.timeout(180_000),
-          });
-          if (!resp.ok) throw new Error(`下载 ${f.path} 失败 (HTTP ${resp.status})`);
-          const arr = Buffer.from(await resp.arrayBuffer());
-          const gotSha = crypto.createHash("sha256").update(arr).digest("hex");
-          if (expectedSha && gotSha !== expectedSha) {
-            throw new Error(`文件 ${f.path} SHA-256 校验失败，已终止写入。`);
-          }
-          fs.mkdirSync(path.dirname(dest), { recursive: true });
-          const tmp = `${dest}.${crypto.randomBytes(4).toString("hex")}.part`;
-          fs.writeFileSync(tmp, arr);
-          fs.renameSync(tmp, dest);
-          downloadedFiles += 1;
-          downloadedBytes += arr.length;
-          bytesDone += arr.length;
+          toDownload.push({ f, dest, expectedSha });
         }
+
+        const concurrency = Math.min(4, Math.max(1, toDownload.length));
+        let cursor = 0;
+        let completedDownloads = 0;
+        const worker = async () => {
+          while (true) {
+            const idx = cursor++;
+            if (idx >= toDownload.length) return;
+            const { f, dest, expectedSha } = toDownload[idx];
+            emit({
+              phase: "datasets",
+              message: `正在并行同步 ${f.path} (${completedDownloads + skippedFiles + 1}/${files.length})…`,
+              current: completedDownloads + skippedFiles + 1,
+              total: files.length,
+              bytesDone,
+              bytesTotal,
+            });
+            const fileUrl = new URL(
+              `/api/quant-lab/dataset-file?workspaceId=${encodeURIComponent(workspaceId)}&path=${encodeURIComponent(f.path)}`,
+              origin,
+            );
+            const resp = await fetch(fileUrl.href, {
+              method: "GET",
+              redirect: "error",
+              cache: "no-store",
+              signal: AbortSignal.timeout(180_000),
+            });
+            if (!resp.ok) throw new Error(`下载 ${f.path} 失败 (HTTP ${resp.status})`);
+            const arr = Buffer.from(await resp.arrayBuffer());
+            const gotSha = crypto.createHash("sha256").update(arr).digest("hex");
+            if (expectedSha && gotSha !== expectedSha) {
+              throw new Error(`文件 ${f.path} SHA-256 校验失败，已终止写入。`);
+            }
+            fs.mkdirSync(path.dirname(dest), { recursive: true });
+            const tmp = `${dest}.${crypto.randomBytes(4).toString("hex")}.part`;
+            fs.writeFileSync(tmp, arr);
+            fs.renameSync(tmp, dest);
+            downloadedFiles += 1;
+            completedDownloads += 1;
+            downloadedBytes += arr.length;
+            bytesDone += arr.length;
+          }
+        };
+        await Promise.all(Array.from({ length: concurrency }, () => worker()));
 
         fs.writeFileSync(path.join(dsRoot, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n", "utf8");
       }

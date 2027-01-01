@@ -66,13 +66,13 @@ const server = "https://flowplan.example.com";
   assert.match(preload, /if \(!ai\) contextBridge\.exposeInMainWorld\("FlowplanDesktop", bridge\);/);
   assert.match(preload, /Object\.defineProperty\(window, "FlowplanDesktop", \{ value: Object\.freeze\(\{ \.\.\.parts, ai \}\), enumerable: true \}\)/);
   const instanceBridge = preload.slice(preload.indexOf("const bridge = {"));
-  const INSTANCE_CHANNELS = ["add-passkey-in-browser", "ai-availability", "ai-cancel", "ai-generate", "ai-stream", "clear-cache", "drop-files", "history-state", "notifications-enabled", "notifications-refresh", "notifications-set-enabled", "open-window", "spelling-add-word", "system-audio-arm"];
+  const INSTANCE_CHANNELS = ["add-passkey-in-browser", "ai-availability", "ai-cancel", "ai-generate", "ai-stream", "clear-cache", "drop-files", "history-state", "notifications-enabled", "notifications-refresh", "notifications-set-enabled", "open-window", "quant-lab-open-dir", "quant-lab-pick-dir", "quant-lab-status", "quant-lab-sync", "spelling-add-word", "system-audio-arm"];
   // ai-present and device-key ask before the page runs, marketplace-arm right before window.open
-  // (all three synchronously, checked below); ai-chunk and history-command come from the app.
+  // (all three synchronously, checked below); ai-chunk, history-command and quant-lab-progress come from the app.
   assert.deepEqual(
-    [...new Set([...instanceBridge.matchAll(/"flowplan:([a-z-]+)"/g)].map((m) => m[1]))].filter((c) => !["ai-present", "device-key", "system-audio", "marketplace-arm", "ai-chunk", "history-command"].includes(c)).sort(),
+    [...new Set([...instanceBridge.matchAll(/"flowplan:([a-z-]+)"/g)].map((m) => m[1]))].filter((c) => !["ai-present", "device-key", "system-audio", "marketplace-arm", "ai-chunk", "history-command", "quant-lab-progress"].includes(c)).sort(),
     INSTANCE_CHANNELS,
-    "notifications, a word, a window, dropped files, back and forward, the on-device model, clearing the window's cache, arming system audio, the passkey link – nothing else",
+    "notifications, a word, a window, dropped files, back and forward, the on-device model, clearing the window's cache, arming system audio, the passkey link, quant-lab local sync – nothing else",
   );
   // Back and forward: two booleans in, a fixed word out – nothing else crosses.
   assert.match(readFileSync(join(root, "main.js"), "utf8"), /handle\("flowplan:history-state", \(event, back, forward\) => void \(historyStates\.set\(event\.sender, \{ back: back === true, forward: forward === true \}\)/);

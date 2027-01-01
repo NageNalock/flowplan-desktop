@@ -54,6 +54,7 @@ const contextMenu = require("./context-menu");
 const { createInstanceApi, pageAddress } = require("./instance-api");
 const { setupMcp } = require("./mcp-server");
 const { setupAgentRunner, cleanRunnerConfig, defaultRunnerConfig } = require("./agent-runner");
+const { createQuantLabSync } = require("./quant-lab-sync");
 const { createHash } = require("node:crypto");
 const { setupCapture } = require("./capture");
 const { createStore: createCaptureStore } = require("./capture-store");
@@ -2024,6 +2025,43 @@ handle("flowplan:update-action", (_event, id) => updates.act(String(id)));
 handle("flowplan:notifications-enabled", () => !!notifier && notifier.settings().enabled, { instance: true });
 handle("flowplan:notifications-set-enabled", (_event, on) => !!notifier && notifier.setEnabled(on === true), { instance: true });
 handle("flowplan:notifications-refresh", (event) => notifier?.refresh(ownerOf(event.sender.session)?.id), { instance: true });
+const quantLabSync = createQuantLabSync();
+async function quantLabPickDir(event, currentDir) {
+  const parent = BrowserWindow.fromWebContents(event.sender) || win;
+  const defaultPath = quantLabSync.expandUserDir(currentDir);
+  const options = { properties: ["openDirectory", "createDirectory"], defaultPath };
+  const picked = await (parent && !parent.isDestroyed() ? dialog.showOpenDialog(parent, options) : dialog.showOpenDialog(options));
+  if (picked.canceled || !picked.filePaths?.length) return { cancelled: true };
+  return { cancelled: false, path: picked.filePaths[0] };
+}
+async function quantLabOpenDir(_event, localDir) {
+  const st = quantLabSync.getStatus(localDir);
+  if (!st.dirExists) return { ok: false };
+  const err = await shell.openPath(st.localDir);
+  return { ok: !err };
+}
+async function quantLabRunSync(event, options) {
+  const owner = ownerOf(event.sender.session);
+  if (!owner?.server) return { ok: false, error: "未连接到有效实例。" };
+  const sender = event.sender;
+  const sessFetch = sender.session.fetch.bind(sender.session);
+  return quantLabSync.sync({
+    origin: owner.server,
+    fetch: sessFetch,
+    workspaceId: options?.workspaceId,
+    localDir: options?.localDir,
+    syncSecrets: options?.syncSecrets !== false,
+    syncEnv: options?.syncEnv !== false,
+    syncData: options?.syncData !== false,
+    onProgress: (payload) => {
+      if (!sender.isDestroyed()) sender.send("flowplan:quant-lab-progress", payload);
+    },
+  });
+}
+handle("flowplan:quant-lab-status", (_event, localDir) => quantLabSync.getStatus(localDir), { instance: true });
+handle("flowplan:quant-lab-pick-dir", (event, currentDir) => quantLabPickDir(event, currentDir), { instance: true });
+handle("flowplan:quant-lab-open-dir", (event, localDir) => quantLabOpenDir(event, localDir), { instance: true });
+handle("flowplan:quant-lab-sync", (event, options) => quantLabRunSync(event, options), { instance: true });
 handle("flowplan:spelling-add-word", (event, word) => dictionaryWord(word) && event.sender.session.addWordToSpellCheckerDictionary(word), { instance: true });
 handle("flowplan:open-window", (event, url) => void openPageWindow(ownerOf(event.sender.session)?.id, url), { instance: true });
 // "Passkey hinzufügen" → "Im Schlüsselbund (iCloud)": the instance's

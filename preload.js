@@ -203,6 +203,30 @@ else if (instance && (location.protocol === "https:" || location.protocol === "h
         });
       },
     },
+    // Standalone Quant Lab (#quant-lab) controlled one-click local env & Parquet sync.
+    quantLab: {
+      getStatus: (localDir) => ipcRenderer.invoke("flowplan:quant-lab-status", typeof localDir === "string" ? localDir : ""),
+      pickDir: (currentDir) => ipcRenderer.invoke("flowplan:quant-lab-pick-dir", typeof currentDir === "string" ? currentDir : ""),
+      openDir: (localDir) => ipcRenderer.invoke("flowplan:quant-lab-open-dir", typeof localDir === "string" ? localDir : ""),
+      sync: (options) =>
+        ipcRenderer.invoke("flowplan:quant-lab-sync", {
+          workspaceId: typeof options?.workspaceId === "string" ? options.workspaceId : "",
+          localDir: typeof options?.localDir === "string" ? options.localDir : "",
+          syncSecrets: options?.syncSecrets !== false,
+          syncEnv: options?.syncEnv !== false,
+          syncData: options?.syncData !== false,
+        }),
+      onProgress: (callback) => {
+        if (typeof callback !== "function") return () => {};
+        const handler = (_event, payload) => {
+          try {
+            callback(payload);
+          } catch {}
+        };
+        ipcRenderer.on("flowplan:quant-lab-progress", handler);
+        return () => ipcRenderer.removeListener("flowplan:quant-lab-progress", handler);
+      },
+    },
   };
   // System audio for meeting notes (#199, system-audio.js): what this
   // computer offers ({ supported, platform, needsPermission?, reason? }),

@@ -520,7 +520,7 @@ const server = "https://flowplan.example.com";
   assert.equal(strings.t("menu.checkUpdates"), "Nach Updates suchen …");
   assert.equal(strings.t("menu.nextProfile"), "Nächstes Profil");
   assert.equal(strings.t("profiles.removeConfirm", "Arbeit"), "Profil „Arbeit“ entfernen?");
-  assert.equal(strings.t("updates.available", "1.2.3"), "Flowplan 1.2.3 ist verfügbar");
+  assert.equal(strings.t("updates.available", "1.2.3"), "NekoDeck 1.2.3 ist verfügbar");
   strings.setLocale("fr");
   assert.equal(strings.t("setup.connect"), "Se connecter");
   assert.equal(strings.t("menu.manageProfiles"), "Gérer les profils…");

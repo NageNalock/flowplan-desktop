@@ -80,6 +80,24 @@ const fs = require("node:fs");
 
 const { t } = strings;
 const isMac = process.platform === "darwin";
+// Seamless upgrade from Flowplan.app → NekoDeck.app: if --user-data-dir is
+// not explicitly set and an existing Flowplan profile directory holds
+// config.json while NekoDeck's directory does not yet, keep using it so
+// profiles, cookies, pinned certificates and Remote Agent Runner config carry
+// over without re-signing in.
+if (!app.commandLine.hasSwitch("user-data-dir")) {
+  try {
+    const currentDir = app.getPath("userData");
+    const legacyDir = path.join(app.getPath("appData"), "Flowplan");
+    if (
+      currentDir !== legacyDir &&
+      !fs.existsSync(path.join(currentDir, "config.json")) &&
+      fs.existsSync(path.join(legacyDir, "config.json"))
+    ) {
+      app.setPath("userData", legacyDir);
+    }
+  } catch {}
+}
 const configFile = () => path.join(app.getPath("userData"), "config.json");
 function readConfig() {
   try {
@@ -632,7 +650,7 @@ function apiFor(profile) {
 // Every window of a profile – the main window and pages in windows of their
 // own – is made the same way and follows the same rules.
 const windowProfile = new WeakMap(); // BrowserWindow → profile id
-function makeWindow(profile, { bounds = {}, title = "Flowplan" } = {}) {
+function makeWindow(profile, { bounds = {}, title = "NekoDeck" } = {}) {
   const partition = profiles.partitionFor(profile);
   const ses = sessionFor(profile);
   sessionOwner.set(ses, profile ? profile.id : null);
@@ -964,7 +982,7 @@ function replaceWindow(profile, target) {
   signIn.reset();
   closePageWindows((id) => id !== (profile ? profile.id : null));
   const cover = {
-    name: profile ? profile.name : "Flowplan",
+    name: profile ? profile.name : "NekoDeck",
     text: t("profiles.switching"),
     lang: strings.locale(),
     dark: nativeTheme.shouldUseDarkColors,
@@ -1660,7 +1678,7 @@ function buildMenu() {
     ...(isMac
       ? [
           {
-            label: "Flowplan",
+            label: "NekoDeck",
             submenu: [
               { role: "about", label: t("menu.about") },
               { id: "check-updates", label: t("menu.checkUpdates"), click: updates.checkForUpdatesNow },
@@ -2354,5 +2372,5 @@ else {
 }
 process.on("unhandledRejection", (error) => {
   if (app.isReady())
-    dialog.showErrorBox("Flowplan", String(error?.message || error));
+    dialog.showErrorBox("NekoDeck", String(error?.message || error));
 });

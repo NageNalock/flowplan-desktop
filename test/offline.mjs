@@ -172,7 +172,7 @@ await stop();
   });
   const window = await app.firstWindow();
   await window.waitForSelector("#retry", { timeout: 30000 });
-  assert.match(await window.textContent("h1"), /Keine Verbindung zu Flowplan|No connection to Flowplan|Pas de connexion à Flowplan/);
+  assert.match(await window.textContent("h1"), /Keine Verbindung zu NekoDeck|No connection to NekoDeck|Pas de connexion à NekoDeck/);
   assert.equal(offlinePage(window.url()), true);
   // The app's own page has the bridge, and in the system language.
   assert.equal(await window.evaluate(() => typeof window.flowplanDesktop.retry), "function");

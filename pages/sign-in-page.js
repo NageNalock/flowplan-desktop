@@ -7,7 +7,7 @@ const form = document.getElementById("form"),
   input = document.getElementById("code"),
   error = document.getElementById("error"),
   submit = document.getElementById("submit");
-document.getElementById("text").textContent = t("signIn.text", params.get("server") || "Flowplan");
+document.getElementById("text").textContent = t("signIn.text", params.get("server") || "NekoDeck");
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   error.textContent = "";
